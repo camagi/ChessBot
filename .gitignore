@@ -1,0 +1,9 @@
+# Ignoruj wirtualne środowisko
+venv/
+__pycache__/
+
+# Ignoruj pliki ustawień VS Code (są lokalne dla Twojego komputera)
+.vscode/
+
+# Ignoruj pliki tymczasowe
+*.log
