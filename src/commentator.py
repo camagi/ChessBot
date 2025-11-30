@@ -1,40 +1,43 @@
 import threading
 import queue
 import google.generativeai as genai
+from collections import deque
 from .config import SYSTEM_PROMPT, GEMINI_API_KEY, MIN_EVAL_CHANGE
+
+# Usunąłem import voice, bo go nie masz
+# from .voice import CommentatorVoice 
 
 class EsportsCommentator:
     def __init__(self):
         self.model = None
         self.queue = queue.Queue()
         
+       
+        
+        # Pamięć (opcjonalna)
+        self.history = deque(maxlen=2) 
+        
         if "TU_WKLEJ" in GEMINI_API_KEY or len(GEMINI_API_KEY) < 10:
             print("[AI WARNING] Brak klucza API!")
         else:
             try:
                 genai.configure(api_key=GEMINI_API_KEY)
-                self.model = genai.GenerativeModel('gemini-2.5-flash') 
-                print(">>> Gemini AI gotowe do działania!")
+                # Używamy wersji 2.5 zgodnie z Twoim życzeniem
+                self.model = genai.GenerativeModel('gemini-2.5-flash')
+                print(">>> Gemini AI gotowe!")
             except Exception as e:
                 print(f"[AI ERROR] {e}")
 
         threading.Thread(target=self._worker, daemon=True).start()
 
-    # --- TU BYŁ BŁĄD: ZMIENIAMY ARGUMENTY NA (self, move_polish, move_san, data) ---
     def comment_on_move(self, move_polish, move_san, data):
-        """
-        data = słownik z game_engine (quality, mate_in, opening, best_move itp.)
-        """
-        # 1. Filtrowanie nudy
-        # Zawsze komentuj, jeśli jest MAT, SZACH lub zmiana OTWARCIA lub BŁĄD
-        force_comment = False
-        if data['mate_in'] is not None and abs(data['mate_in']) <= 3: force_comment = True
-        if data['is_check']: force_comment = True
-        if data['quality'] in ["FATALNY BŁĄD", "Świetny ruch"]: force_comment = True
-        if data['opening'] != "Początek partii": force_comment = True
-
-        # Jeśli nic ciekawego się nie dzieje i delta mała -> pomiń
-        if not force_comment and abs(data['delta']) < MIN_EVAL_CHANGE:
+        # Filtrowanie - jeśli nic się nie dzieje, nie wysyłaj do AI
+        force = False
+        if data['mate_in'] or data['is_check']: force = True
+        if "BŁĄD" in data['quality'] or "Świetny" in data['quality']: force = True
+        if data['phase'] == "KOŃCÓWKA": force = True
+        
+        if not force and abs(data['delta']) < MIN_EVAL_CHANGE:
             return
 
         self.queue.put((move_polish, move_san, data))
@@ -47,41 +50,46 @@ class EsportsCommentator:
 
             move_polish, move_san, data = item
             
-            # Budowanie kontekstu
-            special_info = ""
-            if data['opening'] != "Początek partii":
-                special_info += f"\n- Rozgrywane otwarcie: {data['opening']}."
-            
-            if data['is_check']:
-                special_info += "\n- UWAGA: Na planszy jest SZACH!"
-            
-            if data['mate_in']:
-                special_info += f"\n- ALARM: Wykryto MAT w {abs(data['mate_in'])} ruchach!"
-            
-            if "BŁĄD" in data['quality'] and data['best_move']:
-                special_info += f"\n- Silnik sugeruje, że lepsze było: {data['best_move']}."
+            # --- KONTEKST ---
+            score_diff = data['w_score'] - data['b_score']
+            game_status = "Gra wyrównana."
+            if score_diff > 4: game_status = "Białe wygrywają."
+            elif score_diff < -4: game_status = "Czarne wygrywają."
 
-            status = "Wyrównana gra."
-            if data['w_score'] > 7: status = "Białe dominują."
-            if data['b_score'] > 7: status = "Czarne dominują."
+            tactical_hint = ""
+            if "BŁĄD" in data['quality']:
+                tactical_hint = f"Powinno być: {data['best_move']}."
+            
+            # --- ZMIENNA "TEMPERATURA EMOCJI" ---
+            emotion_level = "SPOKOJNY, ANALITYCZNY"
+            if "BŁĄD" in data['quality'] or "Świetny" in data['quality'] or data['mate_in']:
+                emotion_level = "EKSCYTACJA, EMOCJE"
 
             user_msg = f"""
-            {SYSTEM_PROMPT}
-            ---
-            RAPORT SZACHOWY:
-            Ruch: {data['who']} zagrali "{move_polish}" ({move_san}).
-            Jakość ruchu: {data['quality']}.
-            Sytuacja punktowa: {status}
-            {special_info}
+            Jesteś komentatorem szachowym.
             
-            Skomentuj to dynamicznie, nawiązując do tych szczegółów!
+            SYTUACJA: {game_status}
+            RUCH: {data['who']} -> "{move_polish}" ({move_san}).
+            OCENA RUCHU: {data['quality']}.
+            TAKTYKA: {tactical_hint}
+            
+            INSTRUKCJA DLA CIEBIE:
+            1. Ton wypowiedzi: {emotion_level}.
+            2. Maksymalnie 2 zdania.
+            3. Wyjaśnij sens ruchu, zamiast lać wodę.
+            4. Nie używaj cyfr.
+            
+            Komentarz:
             """
             
             print("\n[Studio]: Gemini analizuje...")
             try:
                 response = self.model.generate_content(user_msg)
                 text = response.text.strip()
-                print(f"\n🎙️  KOMENTATOR: \"{text}\"\n")
+                
+                # Tylko wypisujemy w terminalu, BEZ próby mówienia
+                print(f"\n🎙️  KOMENTATOR: {text}\n")
+                
             except Exception as e:
                 print(f"[AI Error]: {e}")
             
