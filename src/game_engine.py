@@ -10,45 +10,46 @@ class GameManager:
             raise RuntimeError(f"Błąd Stockfisha: {e}")
         self.board = chess.Board()
         self.prev_cp = 0
-        self.turn_counter = 0 # Licznik półruchów
+        self.turn_counter = 0
+        self.last_known_opening = "Początek partii"
         
-        # Baza otwarć
         self.openings = {
-            "e4 c5": "Obrona Sycylijska",
             "e4 e5 Nf3 Nc6 Bb5": "Partia Hiszpańska",
             "e4 e5 Nf3 Nc6 Bc4": "Partia Włoska",
-            "d4 d5 c4": "Gambit Hetmański",
-            "d4 Nf6 c4": "Obrona Królewsko-Indyjska",
+            "e4 e5 Nf3 Nc6 d4": "Partia Szkocka",
+            "e4 e5 Nf3 Nf6": "Obrona Rosyjska",
+            "e4 e5 f4": "Gambit Królewski",
+            "e4 e5 Nc3": "Partia Wiedeńska",
+            "e4 c5": "Obrona Sycylijska",
             "e4 e6": "Obrona Francuska",
             "e4 c6": "Obrona Caro-Kann",
-            # ... (możesz dodać więcej)
+            "e4 d5": "Obrona Skandynawska",
+            "e4 d6": "Obrona Pirca",
+            "d4 d5 c4": "Gambit Hetmański",
+            "d4 d5 Bf4": "System Londyński",
+            "d4 Nf6 c4 g6": "Obrona Królewsko-Indyjska",
+            "Nf3 d5": "Debiut Retiego",
+            "f4": "Debiut Birda",
+            "b3": "Debiut Larsena"
         }
-        self.detected_opening = "Początek partii"
 
-    def get_game_phase(self):
-        """Określa fazę gry: Debiut / Gra Środkowa / Końcówka"""
-        # 1. Liczymy figury (bez pionów i króli)
-        piece_map = self.board.piece_map()
-        major_pieces = 0
-        for sq, piece in piece_map.items():
-            if piece.piece_type not in [chess.PAWN, chess.KING]:
-                major_pieces += 1
-        
-        # Ruchy (turn_counter to półruchy, więc dzielimy przez 2)
-        full_moves = self.turn_counter // 2
+    def _get_material_score(self):
+        values = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+        total_val = 0
+        for piece in self.board.piece_map().values():
+            if piece.piece_type != chess.KING:
+                total_val += values.get(piece.piece_type, 0)
+        return total_val
 
-        # Logika faz
-        if full_moves < 15:
-            return "DEBIUT"
-        elif major_pieces <= 6:
-            return "KOŃCÓWKA"
-        else:
-            return "GRA ŚRODKOWA"
+    def determine_phase_and_opening(self):
+        total_material = self._get_material_score()
+        move_number = self.board.fullmove_number 
 
-    def detect_opening(self):
-        # Jeśli gra wyszła poza fazę debiutu (np. 15 ruch), nie pokazujemy już nazwy otwarcia
-        if self.turn_counter > 30: 
-            return None
+        if total_material < 28: return "KOŃCÓWKA", "Faza finałowa"
+
+        has_queens = len(self.board.pieces(chess.QUEEN, chess.WHITE)) > 0 or len(self.board.pieces(chess.QUEEN, chess.BLACK)) > 0
+        if move_number > 15 or (not has_queens and move_number > 10):
+            return "GRA ŚRODKOWA", "Gra manewrowa"
 
         move_history = []
         temp_board = chess.Board()
@@ -57,34 +58,46 @@ class GameManager:
             temp_board.push(move)
         
         history_str = " ".join(move_history)
-        
+        found_opening = None
         for seq, name in self.openings.items():
             if history_str.startswith(seq):
-                self.detected_opening = name
-                return name
+                if found_opening is None or len(seq) > len(found_opening[0]):
+                    found_opening = (seq, name)
         
-        return self.detected_opening
+        if found_opening:
+            self.last_known_opening = found_opening[1]
+            return "DEBIUT", self.last_known_opening
+        
+        if move_number <= 2: return "DEBIUT", "Początek partii"
+        return "DEBIUT", "Debiut niestandardowy / Rozwój"
 
     def translate_to_polish(self, move_san):
-        pieces = {'N': 'Skoczek', 'B': 'Goniec', 'R': 'Wieża', 'Q': 'Hetman', 'K': 'Król'}
-        text = ""
+        # --- FIX: NAJPIERW SPRAWDZAMY CZY TO MAT ---
+        is_mate = '#' in move_san
+        is_check = '+' in move_san
+        
         clean_san = move_san.replace('+', '').replace('#', '')
         
-        if clean_san == 'O-O': return "Krótka roszada"
-        if clean_san == 'O-O-O': return "Długa roszada"
-
-        first = clean_san[0]
-        if first in pieces:
-            text += pieces[first]
-            target = clean_san[1:]
+        if clean_san == 'O-O': text = "Krótka roszada"
+        elif clean_san == 'O-O-O': text = "Długa roszada"
         else:
-            text += "Pion"
-            target = clean_san
+            pieces = {'N': 'Skoczek', 'B': 'Goniec', 'R': 'Wieża', 'Q': 'Hetman', 'K': 'Król'}
+            first = clean_san[0]
+            if first in pieces:
+                text = pieces[first]
+                target = clean_san[1:]
+            else:
+                text = "Pion"
+                target = clean_san
 
-        if 'x' in target: text += " bije na"
-        else: text += " na"
+            if 'x' in target: text += " bije na"
+            else: text += " na"
 
-        text += f" {target[-2:]}"
+            text += f" {target[-2:]}"
+
+        if is_mate: text += " i MAT!"
+        elif is_check: text += " z szachem."
+        
         return text
 
     def try_apply_move(self, vision_fen_part):
@@ -107,6 +120,8 @@ class GameManager:
         score_obj = info["score"].white()
         
         mate_in = None
+        current_cp = 0
+        
         if score_obj.is_mate():
             mate_in = score_obj.mate()
             current_cp = 3000 if mate_in > 0 else -3000
@@ -118,52 +133,68 @@ class GameManager:
         best_move_san = None
         if len(self.board.move_stack) > 0:
             last = self.board.pop()
-            best_info = self.engine.analyse(self.board, chess.engine.Limit(time=0.1))
-            if "pv" in best_info:
-                best_move_san = self.board.san(best_info["pv"][0])
+            try:
+                best_info = self.engine.analyse(self.board, chess.engine.Limit(time=0.1))
+                if "pv" in best_info:
+                    best_move_san = self.board.san(best_info["pv"][0])
+            except: pass
             self.board.push(last)
 
-        # Delta
         last_move_white = not self.board.turn
         delta = current_cp - self.prev_cp
         if not last_move_white: delta = -delta
         self.prev_cp = current_cp
         
-        # Faza gry
-        phase = self.get_game_phase()
-        opening = self.detect_opening()
-        if phase != "DEBIUT": opening = phase # Nadpisujemy nazwę otwarcia fazą gry
+        phase, opening_context = self.determine_phase_and_opening()
 
-        # Jakość
+        # --- FIX: WYKRYWANIE MATA ---
+        is_game_over = self.board.is_game_over()
         quality = "neutralny"
-        if last_move_white:
-            if delta < -200: quality = "FATALNY BŁĄD"
-            elif delta < -80: quality = "Błąd"
-            elif delta > 50: quality = "Dobry ruch"
-            elif delta > 150: quality = "Świetny ruch"
+        
+        # Jeśli gra się skończyła matem w tym ruchu, to jest to GENIALNY ruch (lub koniec)
+        if is_game_over and self.board.is_checkmate():
+            quality = "SZACH MAT (ZWYCIĘSTWO)"
         else:
-            if delta > 200: quality = "FATALNY BŁĄD"
-            elif delta > 80: quality = "Błąd"
-            elif delta < -50: quality = "Dobry ruch"
-            elif delta < -150: quality = "Świetny ruch"
+            # Standardowa logika
+            if last_move_white:
+                if delta < -200: quality = "FATALNY BŁĄD"
+                elif delta < -80: quality = "Błąd"
+                elif delta > 50: quality = "Dobry ruch"
+                elif delta > 150: quality = "Świetny ruch"
+            else:
+                if delta > 200: quality = "FATALNY BŁĄD"
+                elif delta > 80: quality = "Błąd"
+                elif delta < -50: quality = "Dobry ruch"
+                elif delta < -150: quality = "Świetny ruch"
 
         win_chance = 1 / (1 + 10 ** (-current_cp / 400.0))
         w_score = round(win_chance * 10, 1)
         b_score = round(10.0 - w_score, 1)
         
+        winner = None
+        if is_game_over:
+            res = self.board.outcome()
+            if res.winner == chess.WHITE: winner = "Białe"
+            elif res.winner == chess.BLACK: winner = "Czarne"
+            else: winner = "Remis"
+
         return {
             "w_score": w_score, "b_score": b_score, "cp": current_cp,
             "delta": delta, "quality": quality,
             "who": "Białe" if last_move_white else "Czarne",
-            "opening": opening, "phase": phase,
+            "opening": opening_context,
+            "phase": phase,
             "is_check": self.board.is_check(), "mate_in": mate_in,
-            "best_move": best_move_san
+            "best_move": best_move_san,
+            "is_game_over": is_game_over, "winner": winner
         }
 
     def sync_board(self, fen_part):
-        turn = 'w' if self.turn_counter % 2 == 0 else 'b'
-        full_fen = f"{fen_part} {turn} KQkq - 0 1"
+        full_fen = f"{fen_part} w KQkq - 0 1" 
         try: self.board.set_fen(full_fen); return True
-        except ValueError: return False
+        except ValueError:
+            full_fen = f"{fen_part} b KQkq - 0 1"
+            try: self.board.set_fen(full_fen); return True
+            except: return False
     
     def close(self): self.engine.quit()

@@ -18,12 +18,23 @@ class BoardObserver:
     def load_assets(self):
         if not os.path.exists(ASSETS_PATH):
             raise FileNotFoundError(f"Brak folderu assets: {ASSETS_PATH}")
+        
         for f in os.listdir(ASSETS_PATH):
             if f.endswith('.png') and 'chessboard' not in f:
                 path = os.path.join(ASSETS_PATH, f)
-                img = cv2.resize(cv2.imread(path), FIXED_SIZE)
+                # Wczytujemy obraz
+                img = cv2.imread(path)
+                if img is None: continue
+                
+                # Skalujemy do 64x64
+                img_resized = cv2.resize(img, FIXED_SIZE)
+                
+                # --- ZMIANA: KONWERSJA WZORCA NA SZARY ---
+                img_gray = cv2.cvtColor(img_resized, cv2.COLOR_BGR2GRAY)
+                # -----------------------------------------
+                
                 key = f.replace('.png', '')
-                self.assets[key] = img
+                self.assets[key] = img_gray
 
     def capture_screen(self, monitor_idx=1):
         monitor = self.sct.monitors[monitor_idx]
@@ -59,18 +70,30 @@ class BoardObserver:
 
     def _identify_piece(self, square_img, is_white_square):
         min_diff = float('inf'); best_match = None
-        required_color = 'white' if is_white_square else 'green'
+        
+        # Skalowanie wycinka z ekranu
         sq_resized = cv2.resize(square_img, FIXED_SIZE)
-        margin = 4; h, w = FIXED_SIZE
-        sq_cropped = sq_resized[margin:h-margin, margin:w-margin]
+        
+        # --- ZMIANA: KONWERSJA EKRANU NA SZARY ---
+        sq_gray = cv2.cvtColor(sq_resized, cv2.COLOR_BGR2GRAY)
+        # -----------------------------------------
 
-        for name, asset_img in self.assets.items():
-            if required_color not in name: continue
-            asset_cropped = asset_img[margin:h-margin, margin:w-margin]
+        margin = 4; h, w = FIXED_SIZE
+        sq_cropped = sq_gray[margin:h-margin, margin:w-margin]
+
+        for name, asset_gray in self.assets.items():
+            # Porównujemy teraz obrazy w skali szarości (ignorujemy kolor tła/podświetlenia)
+            asset_cropped = asset_gray[margin:h-margin, margin:w-margin]
+            
             diff = np.mean((sq_cropped - asset_cropped) ** 2)
+            
             if diff < min_diff:
                 min_diff = diff
+                # Czyścimy nazwę
                 best_match = name.replace('_green', '').replace('_white', '').replace('_yellow', '')
+        
+        # Jeśli błąd jest ogromny (np. puste pole vs figura), upewnij się że to nie pomyłka
+        # Ale na razie zostawiamy prosty mechanizm "najmniejszego błędu"
         return self.piece_map.get(best_match, None)
 
     def _matrix_to_fen_part(self, matrix):
