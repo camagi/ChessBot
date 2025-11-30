@@ -1,9 +1,9 @@
 import cv2
 import sys
 import os
+import time
 from colorama import init, Fore, Back, Style
 
-# Fix ścieżek
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
 
 from src.vision import BoardObserver
@@ -14,6 +14,7 @@ init(autoreset=True)
 
 def main():
     print(Style.BRIGHT + Fore.CYAN + "=== SYSTEM KOMENTATORSKI AI (GEMINI) ===")
+    print(Fore.GREEN + ">>> System gotowy. Uruchom partię na ekranie.")
     
     try:
         vision = BoardObserver()
@@ -23,11 +24,13 @@ def main():
         print(Fore.RED + f"BŁĄD STARTU: {e}")
         return
     
-    last_raw_fen = ""; stable_frames = 0; desync_counter = 0
+    last_raw_fen = ""
+    stable_frames = 0
+    desync_counter = 0
     
-    # KONFIGURACJA SZYBKOŚCI
-    REQUIRED_STABLE = 1  # Wystarczy 1 klatka stabilna (szybsza reakcja)
-    MAX_DESYNC = 2       # Szybsza naprawa błędów (po ok. 0.5s)
+    # KONFIGURACJA (Dostrojona pod stabilność)
+    REQUIRED_STABLE = 3  # Czekamy ok. 0.1s stabilnego obrazu (eliminuje miganie kursora)
+    MAX_DESYNC = 15      # Jeśli przez 2-3 sekundy obraz nie pasuje do gry -> Resync
     
     try:
         while True:
@@ -40,25 +43,24 @@ def main():
                 cv2.rectangle(preview, (x, y), (x+w, y+h), (0, 255, 0), 2)
                 current_fen = vision.scan_board(full_screen, rect)
                 
-                # Stabilizacja obrazu
+                # Stabilizacja obrazu (Debouncing)
                 if current_fen == last_raw_fen:
                     stable_frames += 1
                 else:
                     stable_frames = 0
                     last_raw_fen = current_fen
-                    desync_counter = 0
+                    desync_counter = 0 # Ruch myszką resetuje licznik błędu (to dobrze!)
                 
-                # Logika gry (po ustabilizowaniu obrazu)
+                # Jeśli obraz jest stabilny, próbujemy wykonać ruch
                 if stable_frames >= REQUIRED_STABLE:
-                    # 1. Próba wykonania legalnego ruchu
+                    # 1. Próba wykonania ruchu
                     result = engine.try_apply_move(current_fen)
                     
                     if result:
-                        # RUCH POPRAWNY
+                        # RUCH POPRAWNY - KOMENTUJEMY
                         move_san, move_polish = result
-                        desync_counter = 0 # Reset licznika błędów
+                        desync_counter = 0 
                         
-                        # Analiza
                         data = engine.analyze()
                         
                         # Kolorowanie logów
@@ -82,32 +84,25 @@ def main():
                         print(f"Wynik: W:{data['w_score']} B:{data['b_score']}")
                         print("-" * 30)
 
-                        # Komentarz AI
                         commentator.comment_on_move(move_polish, move_san, data)
                         
                     elif current_fen != engine.board.board_fen():
-                        # WIDZIMY COŚ INNEGO NIŻ W PAMIĘCI (BŁĄD/DESYNC)
+                        # WIDZIMY COŚ DZIWNEGO (ale stabilnego)
                         desync_counter += 1
                         
-                        # Debugowanie w konsoli (co 5 klatek)
-                        if desync_counter % 5 == 0:
-                            print(Fore.YELLOW + f"[?] Widzę (FEN): {current_fen}")
-                        
-                        # Jeśli błąd trwa za długo -> RESETUJEMY PLANSZĘ
+                        # Jeśli dziwny stan utrzymuje się za długo (np. cofnąłeś ruch strzałką na stronie)
                         if desync_counter > MAX_DESYNC:
-                            print(Fore.RED + "[!] WYMUSZAM SYNCHRONIZACJĘ...")
-                            if engine.sync_board(current_fen):
-                                print(Fore.GREEN + "-> Zresetowano planszę.")
-                            else:
-                                print(Fore.RED + "-> BŁĄD: Widoczna plansza jest nielegalna!")
+                            # Cicha naprawa bez spamu w konsoli
+                            engine.sync_board(current_fen)
                             desync_counter = 0
             else:
                 cv2.putText(preview, "Szukam szachownicy...", (50, 50), 1, 2, (0,0,255), 2)
             
+            # Podgląd (możesz zmniejszyć 'wait' żeby przyspieszyć pętlę)
             cv2.imshow('AI Commentator Eye', cv2.resize(preview, (0,0), fx=0.5, fy=0.5))
             if cv2.waitKey(1) & 0xFF == ord('q'): break
             
-    except KeyboardInterrupt: print("Zamykanie...")
+    except KeyboardInterrupt: print("\nZamykanie...")
     finally: engine.close(); cv2.destroyAllWindows()
 
 if __name__ == "__main__":

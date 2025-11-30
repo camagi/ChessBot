@@ -13,6 +13,7 @@ class GameManager:
         self.turn_counter = 0
         self.last_known_opening = "Początek partii"
         
+        # --- BIBLIOTEKA OTWARĆ ---
         self.openings = {
             "e4 e5 Nf3 Nc6 Bb5": "Partia Hiszpańska",
             "e4 e5 Nf3 Nc6 Bc4": "Partia Włoska",
@@ -28,76 +29,98 @@ class GameManager:
             "d4 d5 c4": "Gambit Hetmański",
             "d4 d5 Bf4": "System Londyński",
             "d4 Nf6 c4 g6": "Obrona Królewsko-Indyjska",
+            "d4 Nf6 c4 e6": "Obrona Nimzowitscha",
             "Nf3 d5": "Debiut Retiego",
             "f4": "Debiut Birda",
             "b3": "Debiut Larsena"
         }
 
     def _get_material_score(self):
-        values = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+        """Liczy wartość materiału na planszy (bez króli)."""
+        values = {
+            chess.PAWN: 1,
+            chess.KNIGHT: 3,
+            chess.BISHOP: 3,
+            chess.ROOK: 5,
+            chess.QUEEN: 9
+        }
+        
         total_val = 0
         for piece in self.board.piece_map().values():
             if piece.piece_type != chess.KING:
                 total_val += values.get(piece.piece_type, 0)
+                
         return total_val
 
     def determine_phase_and_opening(self):
         total_material = self._get_material_score()
         move_number = self.board.fullmove_number 
 
-        if total_material < 28: return "KOŃCÓWKA", "Faza finałowa"
+        # 1. KOŃCÓWKA
+        if total_material < 28:
+            return "KOŃCÓWKA", "Faza finałowa"
 
+        # 2. GRA ŚRODKOWA
         has_queens = len(self.board.pieces(chess.QUEEN, chess.WHITE)) > 0 or len(self.board.pieces(chess.QUEEN, chess.BLACK)) > 0
         if move_number > 15 or (not has_queens and move_number > 10):
             return "GRA ŚRODKOWA", "Gra manewrowa"
 
-        move_history = []
-        temp_board = chess.Board()
-        for move in self.board.move_stack:
-            move_history.append(temp_board.san(move))
-            temp_board.push(move)
+        # 3. DEBIUT (Próba odtworzenia historii)
+        try:
+            move_history = []
+            temp_board = chess.Board() # Czysta plansza
+            
+            # --- FIX: BEZPIECZNE ODTWARZANIE RUCHÓW ---
+            for move in self.board.move_stack:
+                # Jeśli po resyncu mamy ruch, który jest niemożliwy na czystej planszy, przerywamy
+                if move not in temp_board.legal_moves:
+                    raise ValueError("Historia niespójna (po resyncu)")
+                
+                move_history.append(temp_board.san(move))
+                temp_board.push(move)
+            # -------------------------------------------
+            
+            history_str = " ".join(move_history)
+            
+            found_opening = None
+            for seq, name in self.openings.items():
+                if history_str.startswith(seq):
+                    if found_opening is None or len(seq) > len(found_opening[0]):
+                        found_opening = (seq, name)
+            
+            if found_opening:
+                self.last_known_opening = found_opening[1]
+                return "DEBIUT", self.last_known_opening
+                
+        except Exception:
+            # Jeśli historia jest zepsuta (np. po Resyncu), zwracamy to co mamy
+            return "GRA (PO BŁĘDZIE)", self.last_known_opening
         
-        history_str = " ".join(move_history)
-        found_opening = None
-        for seq, name in self.openings.items():
-            if history_str.startswith(seq):
-                if found_opening is None or len(seq) > len(found_opening[0]):
-                    found_opening = (seq, name)
-        
-        if found_opening:
-            self.last_known_opening = found_opening[1]
-            return "DEBIUT", self.last_known_opening
-        
-        if move_number <= 2: return "DEBIUT", "Początek partii"
+        if move_number <= 2:
+            return "DEBIUT", "Początek partii"
+            
         return "DEBIUT", "Debiut niestandardowy / Rozwój"
 
     def translate_to_polish(self, move_san):
-        # --- FIX: NAJPIERW SPRAWDZAMY CZY TO MAT ---
-        is_mate = '#' in move_san
-        is_check = '+' in move_san
-        
+        pieces = {'N': 'Skoczek', 'B': 'Goniec', 'R': 'Wieża', 'Q': 'Hetman', 'K': 'Król'}
+        text = ""
         clean_san = move_san.replace('+', '').replace('#', '')
         
-        if clean_san == 'O-O': text = "Krótka roszada"
-        elif clean_san == 'O-O-O': text = "Długa roszada"
+        if clean_san == 'O-O': return "Krótka roszada"
+        if clean_san == 'O-O-O': return "Długa roszada"
+
+        first = clean_san[0]
+        if first in pieces:
+            text += pieces[first]
+            target = clean_san[1:]
         else:
-            pieces = {'N': 'Skoczek', 'B': 'Goniec', 'R': 'Wieża', 'Q': 'Hetman', 'K': 'Król'}
-            first = clean_san[0]
-            if first in pieces:
-                text = pieces[first]
-                target = clean_san[1:]
-            else:
-                text = "Pion"
-                target = clean_san
+            text += "Pion"
+            target = clean_san
 
-            if 'x' in target: text += " bije na"
-            else: text += " na"
+        if 'x' in target: text += " bije na"
+        else: text += " na"
 
-            text += f" {target[-2:]}"
-
-        if is_mate: text += " i MAT!"
-        elif is_check: text += " z szachem."
-        
+        text += f" {target[-2:]}"
         return text
 
     def try_apply_move(self, vision_fen_part):
@@ -120,8 +143,6 @@ class GameManager:
         score_obj = info["score"].white()
         
         mate_in = None
-        current_cp = 0
-        
         if score_obj.is_mate():
             mate_in = score_obj.mate()
             current_cp = 3000 if mate_in > 0 else -3000
@@ -129,7 +150,6 @@ class GameManager:
             current_cp = score_obj.score(mate_score=3000)
             if current_cp is None: current_cp = 0
 
-        # Best Move
         best_move_san = None
         if len(self.board.move_stack) > 0:
             last = self.board.pop()
@@ -147,30 +167,23 @@ class GameManager:
         
         phase, opening_context = self.determine_phase_and_opening()
 
-        # --- FIX: WYKRYWANIE MATA ---
-        is_game_over = self.board.is_game_over()
         quality = "neutralny"
-        
-        # Jeśli gra się skończyła matem w tym ruchu, to jest to GENIALNY ruch (lub koniec)
-        if is_game_over and self.board.is_checkmate():
-            quality = "SZACH MAT (ZWYCIĘSTWO)"
+        if last_move_white:
+            if delta < -200: quality = "FATALNY BŁĄD"
+            elif delta < -80: quality = "Błąd"
+            elif delta > 50: quality = "Dobry ruch"
+            elif delta > 150: quality = "Świetny ruch"
         else:
-            # Standardowa logika
-            if last_move_white:
-                if delta < -200: quality = "FATALNY BŁĄD"
-                elif delta < -80: quality = "Błąd"
-                elif delta > 50: quality = "Dobry ruch"
-                elif delta > 150: quality = "Świetny ruch"
-            else:
-                if delta > 200: quality = "FATALNY BŁĄD"
-                elif delta > 80: quality = "Błąd"
-                elif delta < -50: quality = "Dobry ruch"
-                elif delta < -150: quality = "Świetny ruch"
+            if delta > 200: quality = "FATALNY BŁĄD"
+            elif delta > 80: quality = "Błąd"
+            elif delta < -50: quality = "Dobry ruch"
+            elif delta < -150: quality = "Świetny ruch"
 
         win_chance = 1 / (1 + 10 ** (-current_cp / 400.0))
         w_score = round(win_chance * 10, 1)
         b_score = round(10.0 - w_score, 1)
         
+        is_game_over = self.board.is_game_over()
         winner = None
         if is_game_over:
             res = self.board.outcome()

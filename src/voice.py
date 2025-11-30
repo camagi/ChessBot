@@ -43,8 +43,8 @@ class CommentatorVoice:
             
             
             #ustawienia glosu ttsa
-            rate = "+25%"   
-            pitch = "+2Hz"
+            rate = "+30%"   
+            pitch = "-7Hz"
             volume = "+10%"
             
             
