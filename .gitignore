@@ -1,9 +1,12 @@
-# Ignoruj wirtualne środowisko
+# Ignoruj venv i __pycache__
 venv/
 __pycache__/
 
-# Ignoruj pliki ustawień VS Code (są lokalne dla Twojego komputera)
+# Ignoruj pliki ustawień VScode
 .vscode/
 
 # Ignoruj pliki tymczasowe
 *.log
+
+# Ignoruj pliki audio generowane przez program
+*.mp3
