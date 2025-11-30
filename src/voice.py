@@ -5,62 +5,67 @@ import edge_tts
 import pygame
 import os
 import time
+import re
 
 class CommentatorVoice:
     def __init__(self):
         self.queue = queue.Queue()
         
-        # Wybór głosu (MarekNeural jest świetny do sportu, ZofiaNeural też dobra)
+        #wybor glosu Agnieszka/Zofia/Marek
         self.voice_name = "pl-PL-MarekNeural" 
-        self.rate = "+10%" # Lekkie przyspieszenie (e-sportowe tempo)
         
-        # Inicjalizacja odtwarzacza
         pygame.mixer.init()
-        
-        # Start wątku
         threading.Thread(target=self._worker, daemon=True).start()
 
-    def say(self, text):
-        """Dodaje tekst do kolejki."""
-        if not text: return
-        # Czyścimy tekst
-        clean_text = text.replace('*', '').replace('🎙️', '').replace('"', '').replace('\n', ' ')
-        self.queue.put(clean_text)
+    def clean_text_for_tts(self, text):
+        if not text: return ""
+        # wycinanie znakow specjalnych
+        text = re.sub(r"\(.*?\)", "", text)
+        text = re.sub(r"\[.*?\]", "", text)
+        text = text.replace('*', '').replace('🎙️', '').replace('"', '').replace('\n', ' ')
+        text = re.sub(r'\s+', ' ', text).strip()
+        return text
+
+    def say(self, text, mood="NORMAL"):
+        clean_text = self.clean_text_for_tts(text)
+        if len(clean_text) > 1:
+            self.queue.put((clean_text, mood))
 
     def _worker(self):
-        # Tworzymy osobną pętlę zdarzeń dla tego wątku (potrzebne dla edge-tts)
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-
+        
         while True:
-            text = self.queue.get()
-            if text is None: break
+            item = self.queue.get()
+            if item is None: break
+            
+            text, mood = item
+            
+            
+            #ustawienia glosu ttsa
+            rate = "+25%"   
+            pitch = "+2Hz"
+            volume = "+10%"
+            
+            
+            if mood == "HIGH":
+                volume = "+40%" 
             
             try:
-                # 1. Generowanie pliku audio (async)
                 output_file = "commentary_temp.mp3"
+                loop.run_until_complete(self._generate_audio(text, output_file, rate, pitch, volume))
                 
-                # Uruchamiamy asynchroniczne zadanie w synchronicznym wątku
-                loop.run_until_complete(self._generate_audio(text, output_file))
-                
-                # 2. Odtwarzanie
                 if os.path.exists(output_file):
                     pygame.mixer.music.load(output_file)
                     pygame.mixer.music.play()
-                    
-                    # Czekamy aż skończy mówić, żeby nie nakładać głosów
                     while pygame.mixer.music.get_busy():
                         time.sleep(0.1)
-                        
-                    # Zwalniamy plik, żeby można go było nadpisać
                     pygame.mixer.music.unload()
-                    
             except Exception as e:
                 print(f"[Voice Error]: {e}")
             
             self.queue.task_done()
 
-    async def _generate_audio(self, text, filename):
-        """Komunikuje się z chmurą Microsoft Edge."""
-        communicate = edge_tts.Communicate(text, self.voice_name, rate=self.rate)
+    async def _generate_audio(self, text, filename, rate, pitch, volume):
+        communicate = edge_tts.Communicate(text, self.voice_name, rate=rate, pitch=pitch, volume=volume)
         await communicate.save(filename)

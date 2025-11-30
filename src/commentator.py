@@ -4,9 +4,8 @@ import google.generativeai as genai
 from collections import deque
 from .config import SYSTEM_PROMPT, GEMINI_API_KEY, MIN_EVAL_CHANGE
 
-# --- 1. IMPORTUJEMY MODUŁ GŁOSU ---
+# --- 1. IMPORT MODUŁU GŁOSU ---
 from .voice import CommentatorVoice
-# ----------------------------------
 
 class EsportsCommentator:
     def __init__(self):
@@ -15,8 +14,8 @@ class EsportsCommentator:
         
         # --- 2. INICJALIZACJA GŁOSU ---
         self.voice = CommentatorVoice()
-        # ------------------------------
         
+        # Pamięć (dla kontekstu)
         self.history = deque(maxlen=2) 
         
         if "TU_WKLEJ" in GEMINI_API_KEY or len(GEMINI_API_KEY) < 10:
@@ -24,6 +23,7 @@ class EsportsCommentator:
         else:
             try:
                 genai.configure(api_key=GEMINI_API_KEY)
+                # Model 2.5 Flash
                 self.model = genai.GenerativeModel('gemini-2.5-flash')
                 print(">>> Gemini AI gotowe!")
             except Exception as e:
@@ -32,6 +32,7 @@ class EsportsCommentator:
         threading.Thread(target=self._worker, daemon=True).start()
 
     def comment_on_move(self, move_polish, move_san, data):
+        # Logika filtrowania (żeby nie komentował nudy)
         force = False
         if data['mate_in'] or data['is_check']: force = True
         if "BŁĄD" in data['quality'] or "Świetny" in data['quality']: force = True
@@ -51,7 +52,7 @@ class EsportsCommentator:
 
             move_polish, move_san, data = item
             
-            # --- KONTEKST ---
+            # --- ANALIZA SYTUACJI ---
             score_diff = data['w_score'] - data['b_score']
             game_status = "Gra wyrównana."
             if score_diff > 4: game_status = "Białe wygrywają."
@@ -59,33 +60,39 @@ class EsportsCommentator:
 
             tactical_hint = ""
             if "BŁĄD" in data['quality']:
-                tactical_hint = f"Powinno być: {data['best_move']}."
+                tactical_hint = f"Lepsze było: {data['best_move']}."
             
-            # Temperatura emocji
-            emotion_level = "SPOKOJNY, ANALITYCZNY"
+            # --- USTALANIE EMOCJI DLA GŁOSU ---
+            mood_for_voice = "NORMAL"
+            emotion_level = "SPOKOJNY"
+            
+            # Jeśli dzieje się coś ważnego -> Tryb HIGH (Agnieszka mówi szybciej i wyżej)
             if "BŁĄD" in data['quality'] or "Świetny" in data['quality'] or data['mate_in']:
-                emotion_level = "EKSCYTACJA, EMOCJE"
+                mood_for_voice = "HIGH"
+                emotion_level = "EKSCYTACJA"
 
-            # Obsługa MATA
+            # --- SPECJALNA OBSŁUGA MATA ---
             if "#" in move_san:
                 data['quality'] = "SZACH MAT (ZWYCIĘSTWO)!"
-                emotion_level = "MAKSYMALNA EKSCYTACJA, KONIEC MECZU"
-                tactical_hint = "Partia dobiegła końca."
-                game_status = f"Koniec gry. Wygrywają {data['who']}."
+                emotion_level = "EUFORIA, KRZYK"
+                mood_for_voice = "HIGH"
+                tactical_hint = "Koniec gry."
+                game_status = f"Wygrywają {data['who']}."
 
+            # --- PROMPT DLA GEMINI ---
             user_msg = f"""
-            Jesteś komentatorem szachowym.
+            {SYSTEM_PROMPT}
             
-            SYTUACJA: {game_status}
-            RUCH: {data['who']} -> "{move_polish}" ({move_san}).
-            OCENA RUCHU: {data['quality']}.
-            TAKTYKA: {tactical_hint}
+            RAPORT:
+            Ruch: {data['who']} -> "{move_polish}".
+            Ocena ruchu: {data['quality']}.
+            Sytuacja punktowa: {game_status}
+            Taktyka: {tactical_hint}
             
-            INSTRUKCJA DLA CIEBIE:
-            1. Ton wypowiedzi: {emotion_level}.
-            2. Maksymalnie 2 zdania.
-            3. Wyjaśnij sens ruchu.
-            4. Nie używaj cyfr.
+            INSTRUKCJA:
+            1. Ton: {emotion_level}.
+            2. Max 2 zdania.
+            3. Wyjaśnij błąd/sukces.
             
             Komentarz:
             """
@@ -95,12 +102,11 @@ class EsportsCommentator:
                 response = self.model.generate_content(user_msg)
                 text = response.text.strip()
                 
-                # Wyświetlamy
+                # Wypisz w terminalu
                 print(f"\n🎙️  KOMENTATOR: {text}\n")
                 
-                # --- 3. MÓWIMY NA GŁOS! ---
-                self.voice.say(text)
-                # --------------------------
+                # --- 3. POWIEDZ NA GŁOS (Z EMOCJAMI) ---
+                self.voice.say(text, mood=mood_for_voice)
                 
             except Exception as e:
                 print(f"[AI Error]: {e}")
