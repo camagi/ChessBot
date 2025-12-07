@@ -5,7 +5,7 @@ ASSETS_PATH = os.path.join(BASE_DIR, 'assets')
 STOCKFISH_PATH = os.path.join(BASE_DIR, 'stockfish', 'stockfish-windows-x86-64-avx2.exe')
 
 
-GEMINI_API_KEY = "AIzaSyAIhJrS5RUSN-0OrN3kVhGFXFg3DtKkhik" 
+GEMINI_API_KEY = "TU_WKLEIĆ_API_KEY_GOOGLE_AI_STUDIO" 
 
 FIXED_SIZE = (64, 64)
 MIN_EVAL_CHANGE = 60 # czestotliwość komentowania
