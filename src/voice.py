@@ -1,71 +1,66 @@
 import threading
 import queue
-import asyncio
-import edge_tts
 import pygame
 import os
 import time
-import re
+import uuid
+from gtts import gTTS
 
 class CommentatorVoice:
     def __init__(self):
         self.queue = queue.Queue()
-        
-        #wybor glosu Agnieszka/Zofia/Marek
-        self.voice_name = "pl-PL-MarekNeural" 
-        
-        pygame.mixer.init()
+        # Inicjalizacja audio
+        try:
+            pygame.mixer.quit()
+            pygame.mixer.init(frequency=24000)
+        except pygame.error as e:
+            print(f"[Audio Init Error]: {e}")
+            
         threading.Thread(target=self._worker, daemon=True).start()
 
-    def clean_text_for_tts(self, text):
-        if not text: return ""
-        # wycinanie znakow specjalnych
-        text = re.sub(r"\(.*?\)", "", text)
-        text = re.sub(r"\[.*?\]", "", text)
-        text = text.replace('*', '').replace('🎙️', '').replace('"', '').replace('\n', ' ')
-        text = re.sub(r'\s+', ' ', text).strip()
-        return text
-
     def say(self, text, mood="NORMAL"):
-        clean_text = self.clean_text_for_tts(text)
+        if not text: return
+        # Czyścimy tekst
+        clean_text = text.replace('🎙️', '').replace('*', '').strip()
         if len(clean_text) > 1:
-            self.queue.put((clean_text, mood))
+            self.queue.put(clean_text)
 
     def _worker(self):
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        
         while True:
-            item = self.queue.get()
-            if item is None: break
+            text = self.queue.get()
+            if text is None: break
             
-            text, mood = item
-            
-            
-            #ustawienia glosu ttsa
-            rate = "+30%"   
-            pitch = "-7Hz"
-            volume = "+10%"
-            
-            
-            if mood == "HIGH":
-                volume = "+40%" 
+            unique_filename = f"tts_{uuid.uuid4().hex}.mp3"
             
             try:
-                output_file = "commentary_temp.mp3"
-                loop.run_until_complete(self._generate_audio(text, output_file, rate, pitch, volume))
+                # Generowanie pliku z gTTS
+                tts = gTTS(text, lang='pl')
+                tts.save(unique_filename)
                 
-                if os.path.exists(output_file):
-                    pygame.mixer.music.load(output_file)
-                    pygame.mixer.music.play()
-                    while pygame.mixer.music.get_busy():
-                        time.sleep(0.1)
-                    pygame.mixer.music.unload()
+                # Odtwarzanie
+                if os.path.exists(unique_filename) and os.path.getsize(unique_filename) > 0:
+                    try:
+                        pygame.mixer.music.load(unique_filename)
+                        pygame.mixer.music.play()
+                        
+                        while pygame.mixer.music.get_busy():
+                            time.sleep(0.1)
+                            
+                        pygame.mixer.music.unload()
+                    except pygame.error as e:
+                        print(f"[Audio Play Error]: {e}")
+                else:
+                    print(f"[Voice Error]: Pusty plik audio dla tekstu: {text}")
+
             except Exception as e:
-                print(f"[Voice Error]: {e}")
+                print(f"[Voice Critical Error]: {e}")
+            
+            # Czyszczenie
+            if os.path.exists(unique_filename):
+                try:
+                    time.sleep(0.1)
+                    os.remove(unique_filename)
+                except: pass
             
             self.queue.task_done()
 
-    async def _generate_audio(self, text, filename, rate, pitch, volume):
-        communicate = edge_tts.Communicate(text, self.voice_name, rate=rate, pitch=pitch, volume=volume)
-        await communicate.save(filename)

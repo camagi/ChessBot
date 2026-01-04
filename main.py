@@ -13,12 +13,14 @@ from src.commentator import EsportsCommentator
 init(autoreset=True)
 
 def main():
-    print(Style.BRIGHT + Fore.CYAN + "=== SYSTEM KOMENTATORSKI AI (GEMINI) ===")
-    print(Fore.GREEN + ">>> System gotowy. Uruchom partię na ekranie.")
+    print(Style.BRIGHT + Fore.CYAN + "=== WŁASNY SYSTEM AI (LSTM) ===")
+    print(Fore.GREEN + ">>> System gotowy. Gemini zostało odłączone.")
+    print(Fore.GREEN + ">>> Uruchom partię na ekranie.")
     
     try:
         vision = BoardObserver()
         engine = GameManager()
+        # Commentator teraz sam ładuje local_ai w środku
         commentator = EsportsCommentator()
     except Exception as e:
         print(Fore.RED + f"BŁĄD STARTU: {e}")
@@ -28,9 +30,9 @@ def main():
     stable_frames = 0
     desync_counter = 0
     
-    # KONFIGURACJA (Dostrojona pod stabilność)
-    REQUIRED_STABLE = 3  # Czekamy ok. 0.1s stabilnego obrazu (eliminuje miganie kursora)
-    MAX_DESYNC = 15      # Jeśli przez 2-3 sekundy obraz nie pasuje do gry -> Resync
+    # KONFIGURACJA 
+    REQUIRED_STABLE = 3  
+    MAX_DESYNC = 15      
     
     try:
         while True:
@@ -43,15 +45,14 @@ def main():
                 cv2.rectangle(preview, (x, y), (x+w, y+h), (0, 255, 0), 2)
                 current_fen = vision.scan_board(full_screen, rect)
                 
-                # Stabilizacja obrazu (Debouncing)
+                # Stabilizacja obrazu
                 if current_fen == last_raw_fen:
                     stable_frames += 1
                 else:
                     stable_frames = 0
                     last_raw_fen = current_fen
-                    desync_counter = 0 # Ruch myszką resetuje licznik błędu (to dobrze!)
+                    desync_counter = 0 
                 
-                # Jeśli obraz jest stabilny, próbujemy wykonać ruch
                 if stable_frames >= REQUIRED_STABLE:
                     # 1. Próba wykonania ruchu
                     result = engine.try_apply_move(current_fen)
@@ -87,18 +88,15 @@ def main():
                         commentator.comment_on_move(move_polish, move_san, data)
                         
                     elif current_fen != engine.board.board_fen():
-                        # WIDZIMY COŚ DZIWNEGO (ale stabilnego)
+                        # Resync
                         desync_counter += 1
-                        
-                        # Jeśli dziwny stan utrzymuje się za długo (np. cofnąłeś ruch strzałką na stronie)
                         if desync_counter > MAX_DESYNC:
-                            # Cicha naprawa bez spamu w konsoli
                             engine.sync_board(current_fen)
                             desync_counter = 0
             else:
                 cv2.putText(preview, "Szukam szachownicy...", (50, 50), 1, 2, (0,0,255), 2)
             
-            # Podgląd (możesz zmniejszyć 'wait' żeby przyspieszyć pętlę)
+            # Podgląd
             cv2.imshow('AI Commentator Eye', cv2.resize(preview, (0,0), fx=0.5, fy=0.5))
             if cv2.waitKey(1) & 0xFF == ord('q'): break
             
