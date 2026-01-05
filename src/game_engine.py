@@ -46,9 +46,12 @@ class GameManager:
         total_material = self._get_material_score()
         move_number = self.board.fullmove_number 
 
-        if total_material < 28: return "KOŃCÓWKA", "Faza finałowa"
+        if total_material < 30: return "KOŃCÓWKA", "Faza finałowa"
         
         has_queens = len(self.board.pieces(chess.QUEEN, chess.WHITE)) > 0 or len(self.board.pieces(chess.QUEEN, chess.BLACK)) > 0
+        
+        if total_material < 60: return "GRA ŚRODKOWA", "Gra manewrowa"
+
         if move_number > 15 or (not has_queens and move_number > 10): return "GRA ŚRODKOWA", "Gra manewrowa"
 
         try:
@@ -92,25 +95,19 @@ class GameManager:
         return text
 
     def try_apply_move(self, vision_fen_part):
-        # --- FIX: Bierzemy tylko pierwszą część FEN (układ bierek) ---
         current_fen_part = self.board.board_fen().split(' ')[0]
-        
-        if current_fen_part == vision_fen_part: 
-            return None
+        if current_fen_part == vision_fen_part: return None
 
         for move in self.board.legal_moves:
             self.board.push(move)
-            # Porównujemy tylko układ figur
             if self.board.board_fen().split(' ')[0] == vision_fen_part:
                 self.board.pop()
                 move_san = self.board.san(move)
                 move_polish = self.translate_to_polish(move_san)
-                
                 self.board.push(move)
                 self.turn_counter += 1
                 return move_san, move_polish
             self.board.pop()
-            
         return None
 
     def analyze(self):
@@ -154,8 +151,6 @@ class GameManager:
         phase, opening_context = self.determine_phase_and_opening()
         
         quality = "neutralny"
-        
-        # PROGI JAKOŚCI
         threshold_blunder = -400 if self.turn_counter < 12 else -300
         threshold_mistake = -150 if self.turn_counter < 12 else -100
         
@@ -164,6 +159,9 @@ class GameManager:
         elif player_delta < -50: quality = "Niedokładność"
         elif player_delta > 50: quality = "Dobry ruch"
         elif player_delta > 150: quality = "Świetny ruch"
+
+        if self.board.is_checkmate():
+            quality = "ZWYCIĘSTWO (MAT)"
 
         win_chance = 1 / (1 + 10 ** (-current_cp / 400.0))
         w_score = round(win_chance * 100, 1)
@@ -189,31 +187,52 @@ class GameManager:
             "is_game_over": is_game_over, "winner": winner
         }
 
+    def _flip_fen(self, fen_part):
+        """Odwraca FEN o 180 stopni (perspektywa Czarnych)."""
+        rows = fen_part.split('/')
+        reversed_rows = [r[::-1] for r in rows[::-1]]
+        return "/".join(reversed_rows)
+
     def sync_board(self, fen_part):
-        full_fen_w = f"{fen_part} w KQkq - 0 1" 
-        full_fen_b = f"{fen_part} b KQkq - 0 1"
+        """
+        Inteligentna synchronizacja:
+        Sprawdza wszystkie logiczne kombinacje:
+        1. Perspektywa (Białe vs Czarne)
+        2. Czyj ruch (Białe vs Czarne)
+        3. Roszady (Brak vs Pełne - uproszczenie)
+        """
+        if 'K' not in fen_part or 'k' not in fen_part: return False
+
+        # Warianty układu figur
+        fen_normal = fen_part
+        fen_flipped = self._flip_fen(fen_part)
+        candidates = [fen_normal, fen_flipped]
         
-        success = False
-        try: 
-            self.board.set_fen(full_fen_w)
-            if self.board.is_valid(): success = True
-        except ValueError: pass
-        
-        if not success:
-            try: 
-                self.board.set_fen(full_fen_b)
-                if self.board.is_valid(): success = True
-            except ValueError: pass
-            
-        if success:
-            self.turn_counter = 0
-            try:
-                info = self.engine.analyse(self.board, chess.engine.Limit(time=0.1))
-                sc = info["score"].white().score(mate_score=3000)
-                self.prev_cp = sc if sc is not None else 0.0
-            except: self.prev_cp = 0.0
-            return True
-            
+        # Warianty stanu gry: Kto ma ruch (w/b) i prawa do roszady
+        suffixes = [
+            "w - - 0 1",      # Ruch Białych, brak roszad
+            "b - - 0 1",      # Ruch Czarnych, brak roszad
+            "w KQkq - 0 1",   # Ruch Białych, pełne roszady
+            "b KQkq - 0 1"    # Ruch Czarnych, pełne roszady
+        ]
+
+        for base in candidates:
+            for suf in suffixes:
+                candidate_fen = f"{base} {suf}"
+                try:
+                    self.board.set_fen(candidate_fen)
+                    # KLUCZOWE: Sprawdzamy legalność.
+                    # Np. "Ruch Białych" jest nielegalny, jeśli Biały Król jest szachowany.
+                    # Wtedy prawidłowa opcja to "Ruch Czarnych" (bo właśnie zaszachowali).
+                    if self.board.is_valid():
+                        self.turn_counter = 0 
+                        try:
+                            info = self.engine.analyse(self.board, chess.engine.Limit(time=0.1))
+                            sc = info["score"].white().score(mate_score=3000)
+                            self.prev_cp = sc if sc is not None else 0.0
+                        except: self.prev_cp = 0.0
+                        return True
+                except ValueError: continue
         return False
     
     def close(self): self.engine.quit()

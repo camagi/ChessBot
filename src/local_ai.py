@@ -50,7 +50,11 @@ class LocalChessAI:
 
         seed_text = prompt_tag.lower()
         generated_words = []
-        temperature = 0.6
+        
+        # --- ZMIANA: DYNAMICZNA TEMPERATURA ---
+        # Losujemy kreatywność od 0.5 (konserwatywny) do 0.8 (kreatywny/szalony)
+        temperature = np.random.uniform(0.5, 0.85)
+        # --------------------------------------
 
         for _ in range(20):
             token_list = self.tokenizer.texts_to_sequences([seed_text])[0]
