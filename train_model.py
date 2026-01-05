@@ -2,12 +2,14 @@ import os
 import shutil
 import pickle
 import numpy as np
+
+# --- IMPORTY DLA NOWEGO TENSORFLOW ---
 from tensorflow.keras.preprocessing.text import Tokenizer
-from tensorflow.keras.preprocessing.sequence import pad_sequences
-from tensorflow.keras.utils import to_categorical
+from tensorflow.keras.utils import pad_sequences, to_categorical
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import Embedding, LSTM, Dense, Dropout
 from tensorflow.keras.callbacks import ModelCheckpoint, EarlyStopping
+# -------------------------------------
 
 # --- 1. CZYSTY START ---
 if os.path.exists('models'):
@@ -16,24 +18,24 @@ if os.path.exists('models'):
 os.makedirs('models')
 
 print("2. Wczytywanie danych...")
-with open(os.path.join('data', 'chess_data_v2.txt'), 'r', encoding='utf-8') as f:
+data_file = os.path.join('data', 'chess_data_v2.txt')
+if not os.path.exists(data_file):
+    print(f"BŁĄD: Nie znaleziono pliku {data_file}. Uruchom najpierw generate_dataset.py")
+    exit()
+
+with open(data_file, 'r', encoding='utf-8') as f:
     corpus = [line.strip() for line in f.read().split("\n") if line.strip()]
 
-# --- 3. TOKENIZER (NAPRAWA BŁĘDU "BAD") ---
-# USUNĄŁEM "_" Z LISTY FILTRÓW!
-# Dzięki temu 'QUALITY_BAD' jest traktowane jako JEDNO słowo 'quality_bad',
-# a nie rozbijane na 'quality' i 'bad'.
-# Usunąłem też kropkę '.' z filtrów, żeby była traktowana jako znak interpunkcyjny.
+# --- 3. TOKENIZER ---
 tokenizer = Tokenizer(filters='!"#$%&()*+,-/:;<=>?@[\\]^`{|}~\t\n') 
 tokenizer.fit_on_texts(corpus)
 total_words = len(tokenizer.word_index) + 1
 
 print(f"Nowy słownik: {total_words} słów.")
-# Sprawdzenie bezpieczeństwa:
 if 'bad' in tokenizer.word_index:
     print("⚠️ OSTRZEŻENIE: Słowo 'bad' nadal jest w słowniku jako osobne słowo!")
 else:
-    print("✅ SUKCES: Słowo 'bad' nie istnieje jako osobny token (jest schowane w tagach).")
+    print("✅ SUKCES: Słowo 'bad' nie istnieje jako osobny token.")
 
 # Sekwencje
 input_sequences = []

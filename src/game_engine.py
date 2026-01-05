@@ -92,17 +92,25 @@ class GameManager:
         return text
 
     def try_apply_move(self, vision_fen_part):
-        if self.board.board_fen() == vision_fen_part: return None
+        # --- FIX: Bierzemy tylko pierwszą część FEN (układ bierek) ---
+        current_fen_part = self.board.board_fen().split(' ')[0]
+        
+        if current_fen_part == vision_fen_part: 
+            return None
+
         for move in self.board.legal_moves:
             self.board.push(move)
-            if self.board.board_fen() == vision_fen_part:
+            # Porównujemy tylko układ figur
+            if self.board.board_fen().split(' ')[0] == vision_fen_part:
                 self.board.pop()
                 move_san = self.board.san(move)
                 move_polish = self.translate_to_polish(move_san)
+                
                 self.board.push(move)
                 self.turn_counter += 1
                 return move_san, move_polish
             self.board.pop()
+            
         return None
 
     def analyze(self):
@@ -148,8 +156,6 @@ class GameManager:
         quality = "neutralny"
         
         # PROGI JAKOŚCI
-        # Niedokładność: 0.5 - 1.0 (50-100 cp)
-        # Błąd: > 1.0 (100 cp)
         threshold_blunder = -400 if self.turn_counter < 12 else -300
         threshold_mistake = -150 if self.turn_counter < 12 else -100
         
@@ -184,18 +190,30 @@ class GameManager:
         }
 
     def sync_board(self, fen_part):
-        full_fen = f"{fen_part} w KQkq - 0 1" 
+        full_fen_w = f"{fen_part} w KQkq - 0 1" 
+        full_fen_b = f"{fen_part} b KQkq - 0 1"
+        
         success = False
-        try: self.board.set_fen(full_fen); success = True
-        except ValueError:
-            try: self.board.set_fen(f"{fen_part} b KQkq - 0 1"); success = True
-            except: success = False
+        try: 
+            self.board.set_fen(full_fen_w)
+            if self.board.is_valid(): success = True
+        except ValueError: pass
+        
+        if not success:
+            try: 
+                self.board.set_fen(full_fen_b)
+                if self.board.is_valid(): success = True
+            except ValueError: pass
+            
         if success:
+            self.turn_counter = 0
             try:
                 info = self.engine.analyse(self.board, chess.engine.Limit(time=0.1))
                 sc = info["score"].white().score(mate_score=3000)
                 self.prev_cp = sc if sc is not None else 0.0
             except: self.prev_cp = 0.0
-        return success
+            return True
+            
+        return False
     
     def close(self): self.engine.quit()

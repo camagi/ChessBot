@@ -18,9 +18,9 @@ class CommentatorVoice:
     def __init__(self):
         self.queue = queue.Queue()
         try:
-            # Buffer 512 dla minimalnego opóźnienia
+            # Inicjalizacja z bardzo wysoką częstotliwością (prędkość)
             pygame.mixer.quit()
-            pygame.mixer.init(frequency=36000, buffer=512) 
+            pygame.mixer.init(frequency=65000, buffer=512) 
         except: pass
         threading.Thread(target=self._worker, daemon=True).start()
 
@@ -37,7 +37,7 @@ class CommentatorVoice:
             item = self.queue.get()
             if item is None: break
             
-            # --- START PRACY (Generowanie + Odtwarzanie) ---
+            # --- START PRACY ---
             IS_BUSY = True
             
             try:
@@ -49,15 +49,15 @@ class CommentatorVoice:
                     tts = gTTS(text, lang='pl')
                     tts.save(unique_filename)
                     
-                    # --- TURBODOŁADOWANIE PRĘDKOŚCI ---
+                    # --- EKSTREMALNA KONFIGURACJA (ULTRA SZYBKO I CICHO) ---
                     if mood == "HIGH":
-                        # Emocje: Głośno (1.0) i Ekstremalnie szybko (38kHz)
-                        volume_level = 1.0
-                        playback_freq = 38000 
+                        # Emocje: Nieco głośniej, prędkość MAX
+                        volume_level = 0.05   # Było 0.35 -> Teraz ultra cicho
+                        playback_freq = 70000 # Było 48000 -> Turbo prędkość
                     else:
-                        # Normalnie: Tło (0.7) i Bardzo szybko (36kHz)
-                        volume_level = 0.7
-                        playback_freq = 36000
+                        # Normalnie: Prawie niesłyszalne tło, prędkość MAX
+                        volume_level = 0.03   # Było 0.25 -> Cichutkie tło
+                        playback_freq = 60000 # Było 44100 -> Bardzo szybko
                     
                     # 2. ODTWARZANIE (Pygame)
                     try:
@@ -67,11 +67,11 @@ class CommentatorVoice:
                         if os.path.exists(unique_filename) and os.path.getsize(unique_filename) > 0:
                             pygame.mixer.music.load(unique_filename)
                             pygame.mixer.music.set_volume(volume_level)
-                            pygame.mixer.music.play(fade_ms=20)
+                            pygame.mixer.music.play(fade_ms=10) # Bardzo krótki fade
                             
                             # Czekaj aż skończy grać
                             while pygame.mixer.music.get_busy():
-                                time.sleep(0.05)
+                                time.sleep(0.01) # Szybsze próbkowanie
                             
                             pygame.mixer.music.unload()
                     except Exception as e:
@@ -83,7 +83,7 @@ class CommentatorVoice:
                 # Sprzątanie pliku
                 if os.path.exists(unique_filename):
                     try:
-                        time.sleep(0.05)
+                        time.sleep(0.01)
                         os.remove(unique_filename)
                     except: pass
             

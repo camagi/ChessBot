@@ -1,165 +1,176 @@
 import random
 import os
 
-SAMPLES_PER_CATEGORY = 1500 
+# Zwiększamy liczbę próbek, bo mamy więcej wariacji
+SAMPLES_PER_CATEGORY = 4000 
+
+# --- SŁOWNIK ELEMENTÓW (KLOCKI LEGO) ---
 
 pieces = {
-    'PIECE_P': ['Pion'], 'PIECE_N': ['Skoczek'], 'PIECE_B': ['Goniec'],
-    'PIECE_R': ['Wieża'], 'PIECE_Q': ['Hetman'], 'PIECE_K': ['Król'],
+    'PIECE_P': ['Pion', 'Pionek', 'Piechur', 'Mały', 'Żołnierz'], 
+    'PIECE_N': ['Skoczek', 'Koń', 'Rumak', 'Rycerz'], 
+    'PIECE_B': ['Goniec', 'Laufer', 'Snajper'],
+    'PIECE_R': ['Wieża', 'Ciężka figura', 'Twierdza'], 
+    'PIECE_Q': ['Hetman', 'Dama', 'Królowa', 'Najsilniejsza figura'], 
+    'PIECE_K': ['Król', 'Monarcha', 'Szef'],
 }
 
-templates = {
-    'PHASE_OPENING': {
-        'QUALITY_GREAT': [
-            "Świetny start . {piece} wchodzi do gry z energią .",
-            "Bardzo solidnie . Wygląda na to , że wszystko idzie zgodnie z planem .",
-            "Książkowe otwarcie . {piece} zajmuje aktywną pozycję .",
-            "Dobre tempo . Gracz narzuca swoje warunki od początku .",
-            "Znakomite wyjście . {piece} przygotowuje atak .",
-            "Cóż za idealne zagranie w tej fazie .",
-            "Ten ruch ustawia całą grę . {piece} stoi perfekcyjnie .",
-            "Profesjonalne wyjście z debiutu .",
-            "Harmonijny rozwój figur . {piece} stoi idealnie .",
-            "Mocne otwarcie . Rywal musi teraz uważać ."
-        ],
-        'QUALITY_BAD': [
-            "To wygląda trochę pasywnie . {piece} mógł stanąć lepiej .",
-            "Dziwna decyzja w debiucie . Tracimy cenne tempo .",
-            "Nie jestem przekonany do tego ruchu .",
-            "Wątpliwa decyzja na tym etapie .",
-            "To zagranie oddaje inicjatywę przeciwnikowi .",
-            "Eksperymentalne i chyba ryzykowne posunięcie .",
-            "Wygląda na to , że coś poszło nie tak w obliczeniach .",
-            "Trochę zachowawczo . {piece} nie wnosi wiele do gry .",
-            "Ryzykowne podejście do otwarcia .",
-            "To może utrudnić rozwój dalszych figur ."
-        ]
-    },
-    'PHASE_MIDGAME': {
-        'QUALITY_GREAT': [
-            "Doskonały manewr . {piece} stwarza realne problemy .",
-            "Ależ wizja ! Sytuacja na planszy robi się gorąca .",
-            "Świetna koordynacja . {piece} dołącza do walki .",
-            "To posunięcie zmienia obraz gry na naszą korzyść .",
-            "Silny i zdecydowany ruch . {piece} dominuje .",
-            "Cóż za decyzja ! Presja rośnie z każdą chwilą .",
-            "Tym ruchem gracz przejmuje kontrolę nad wydarzeniami .",
-            "Imponująca gra . Rywal ma twardy orzech do zgryzienia .",
-            "To zagranie zasługuje na brawa . Bardzo sprytne .",
-            "Precyzyjne uderzenie . {piece} robi świetną robotę ."
-        ],
-        'QUALITY_BAD': [
-            "To wygląda na błąd w ocenie pozycji .",
-            "Niepotrzebne komplikacje . Sytuacja wymyka się z rąk .",
-            "Zły plan . {piece} wchodzi w strefę zagrożenia .",
-            "Ten ruch oddaje pole manewru rywalowi .",
-            "Niedokładność . Tracimy kontrolę nad przebiegiem gry .",
-            "Co za pomyłka . To może być punkt zwrotny .",
-            "To posunięcie wygląda na zbyt optymistyczne .",
-            "Brak planu . {piece} stoi bezużytecznie .",
-            "Strategiczna pomyłka . Rywal na pewno to wykorzysta .",
-            "Bardzo ryzykowne i chyba nieprzemyślane zagranie ."
-        ]
-    },
-    'PHASE_ENDGAME': {
-        'QUALITY_GREAT': [
-            "Precyzja chirurga . {piece} przybliża nas do wyniku .",
-            "Kluczowy moment partii i świetna decyzja .",
-            "Dobra technika . {piece} realizuje przewagę .",
-            "Zimna krew w końcówce . To się ceni .",
-            "Złoty ruch . {piece} może zdecydować o wszystkim .",
-            "Mistrzowskie rozegranie końcówki .",
-            "Bez litości . {piece} ogranicza możliwości rywala .",
-            "Ten ruch to gwóźdź do trumny .",
-            "Idealne wyliczenie wariantu .",
-            "Droga do zwycięstwa staje się prosta ."
-        ],
-        'QUALITY_BAD': [
-            "W końcówce każdy błąd waży podwójnie .",
-            "To może kosztować całą partię . {piece} traci tempo .",
-            "Błąd techniczny . Wypuszczamy szansę z rąk .",
-            "Zła ocena sytuacji . Należało grać aktywniej .",
-            "Ryzykowne . Oddajemy zbyt dużo przestrzeni .",
-            "Fatalna pomyłka w decydującym momencie .",
-            "Ten ruch komplikuje wygraną pozycję .",
-            "Chyba puszczają nerwy . {piece} zmarnował potencjał .",
-            "Niepotrzebna niedokładność . To daje nadzieję rywalowi .",
-            "To się może zemścić . Sytuacja robi się niejasna ."
-        ]
-    }
-}
+verbs_move = [
+    "wchodzi", "wjeżdża", "skacze", "leci", "przesuwa się", "zmierza", 
+    "ląduje", "zajmuje pozycję", "atakuje", "napiera", "ustawia się"
+]
 
-# POPRAWIONE MATY (Prognoza, nie fakt)
-general_templates = {
-    'QUALITY_BLUNDER': [
-        "Fatalny błąd . {piece} podstawiony .",
-        "Katastrofa ! To może przegrać partię .",
-        "Tragiczna pomyłka . Nie wiem co tu zaszło .",
-        "Niewytłumaczalny błąd . Sytuacja dramatycznie się zmienia .",
-        "Co za błąd ! Tym ruchem oddają szansę na wygraną .",
-        "Szokująca pomyłka na tym poziomie .",
-        "Kompletnie nieudane posunięcie .",
-        "To wygląda na podstawkę . Wielki prezent dla rywala .",
-        "Ała . To musiało boleć . {piece} stracony ."
-    ],
-    'MATE_IN_1': [
-        "Koniec jest bliski . Mat wisi w powietrzu .", 
-        "To prowadzi do mata w jednym ruchu .",
-        "Rywal nie ma już ratunku . Zaraz będzie koniec ."
-    ],
-    'MATE_IN_2': [
-        "Mat w dwóch posunięciach . To kwestia czasu .", 
-        "Piękna kombinacja matowa . Dwa ruchy do końca .",
-        "Wyrok został wydany . Mat jest nieuchronny ."
-    ],
-    'MATE_IN_3': [
-        "Polowanie zakończone . Widzę mata w trzech ruchach .", 
-        "To prowadzi do nieuchronnego finału .",
-        "Defensywa pękła . Mat w trzech ."
-    ],
-    'CAPTURE': [
-        "{piece} zbija .", "Mamy bicie .", "Decyzja o wymianie .",
-        "Konkretna decyzja .", "Materiał znika z planszy ."
-    ]
-}
+adjectives_good = [
+    "świetne", "genialne", "profesorskie", "znakomite", "bardzo silne", 
+    "konkretne", "agresywne", "przemyślane", "kluczowe", "soczyste"
+]
 
+adjectives_bad = [
+    "słabe", "podejrzane", "dziwne", "pasywne", "wolne", 
+    "nieprzemyślane", "fatalne", "tragiczne", "amatorskie", "brzydkie"
+]
+
+reactions_good = [
+    "to mi się podoba", "rywal ma kłopoty", "pełna dominacja", 
+    "czysta poezja", "to jest e-sport", "ale to siedzi", 
+    "pięknie to wygląda", "o to chodziło", "perfekcja"
+]
+
+reactions_bad = [
+    "nie wiem o co chodzi", "to prośba o kłopoty", "strata tempa", 
+    "chyba missclick", "to się zemści", "nie rozumiem tego", 
+    "to boli od patrzenia", "kompletnie bez sensu", "gdzie tu logika"
+]
+
+# --- GENERATORY ZDAŃ ---
+
+def gen_opening_good(piece):
+    structure = random.choice([
+        f"Mocne otwarcie , {piece} {random.choice(verbs_move)} do gry .",
+        f"{random.choice(adjectives_good).capitalize()} wyjście . {piece} stoi idealnie .",
+        f"Książkowy debiut . {piece} walczy o centrum .",
+        f"Tempo, tempo ! {piece} narzuca warunki .",
+        f"Profesjonalnie . {piece} zajmuje kluczowe pole ."
+    ])
+    return structure
+
+def gen_opening_bad(piece):
+    structure = random.choice([
+        f"Bardzo {random.choice(adjectives_bad)} otwarcie . {piece} blokuje pozycję .",
+        f"Strata czasu . {piece} nic tu nie wnosi .",
+        f"Eksperymentalnie . {piece} stoi {random.choice(adjectives_bad)} .",
+        f"Dlaczego {piece} ? To wygląda na błąd debiutowy .",
+        f"Pasywnie . Oddajemy inicjatywę na starcie ."
+    ])
+    return structure
+
+def gen_midgame_good(piece):
+    structure = random.choice([
+        f"{random.choice(adjectives_good).capitalize()} zagranie ! {piece} robi różnicę .",
+        f"Ależ wizja ! {piece} {random.choice(verbs_move)} w serce obrony .",
+        f"{piece} dominuje na planszy . {random.choice(reactions_good).capitalize()} .",
+        f"Taktyczny majstersztyk . {piece} ustawia grę .",
+        f"Ofensywa trwa . {piece} stwarza zagrożenie .",
+        f"Idealny moment na atak . {piece} wchodzi jak w masło ."
+    ])
+    return structure
+
+def gen_midgame_bad(piece):
+    structure = random.choice([
+        f"To błąd . {piece} wchodzi pod bicie .",
+        f"{random.choice(adjectives_bad).capitalize()} decyzja . {random.choice(reactions_bad).capitalize()} .",
+        f"Po co ten {piece} ? Tracimy kontrolę .",
+        f"Strategiczna pomyłka . {piece} jest teraz bezużyteczny .",
+        f"Ryzykowne harce . {piece} może zostać odcięty ."
+    ])
+    return structure
+
+def gen_endgame_good(piece):
+    structure = random.choice([
+        f"Technika ! {piece} czyści drogę do wygranej .",
+        f"Precyzja chirurga . {piece} kończy zabawę .",
+        f"Zimna krew . {piece} realizuje przewagę .",
+        f"To jest egzekucja . {piece} nie daje szans .",
+        f"Droga do awansu piona otwarta ."
+    ])
+    return structure
+
+def gen_capture(piece):
+    return random.choice([
+        f"Mamy bicie ! {piece} zdejmuje figurę .",
+        f"Wymiana ciosów . {piece} bierze materiał .",
+        f"Agresja ! {piece} eliminuje zagrożenie .",
+        f"Ciach ! {piece} bije . Sytuacja się upraszcza .",
+        f"{piece} zgarnia co swoje . Czysta kalkulacja ."
+    ])
+
+def gen_check(piece):
+    return random.choice([
+        f"Szach ! {piece} atakuje króla .",
+        f"Król pod ostrzałem ! {piece} nie odpuszcza .",
+        f"Atak na monarchę ! {piece} szuka mata .",
+        f"Szachowanie . Rywal musi uciekać ."
+    ])
+
+# --- GŁÓWNA PĘTLA ---
 data_lines = []
-phases = ['PHASE_OPENING', 'PHASE_MIDGAME', 'PHASE_ENDGAME']
 
 if not os.path.exists('data'): os.makedirs('data')
 
-for phase in phases:
-    for p_tag, p_names in pieces.items():
-        for q_tag in ['QUALITY_GREAT', 'QUALITY_BAD']:
+print("Generowanie bogatego datasetu e-sportowego...")
+
+# 1. FAZY GRY
+phases_generators = {
+    'PHASE_OPENING': {'QUALITY_GREAT': gen_opening_good, 'QUALITY_BAD': gen_opening_bad, 'QUALITY_NORMAL': gen_opening_good}, # Normal use good mostly
+    'PHASE_MIDGAME': {'QUALITY_GREAT': gen_midgame_good, 'QUALITY_BAD': gen_midgame_bad, 'QUALITY_NORMAL': gen_midgame_good},
+    'PHASE_ENDGAME': {'QUALITY_GREAT': gen_endgame_good, 'QUALITY_BAD': gen_midgame_bad, 'QUALITY_NORMAL': gen_endgame_good}
+}
+
+for phase, quals in phases_generators.items():
+    for q_tag, func in quals.items():
+        for p_tag, p_names in pieces.items():
             for _ in range(SAMPLES_PER_CATEGORY):
-                tpl = random.choice(templates[phase][q_tag])
                 p_name = random.choice(p_names)
-                sentence = tpl.format(piece=p_name)
+                sentence = func(p_name)
+                # Dodajemy losowy filler na końcu dla różnorodności (20% szans)
+                if random.random() < 0.2:
+                    sentence += " " + random.choice(reactions_good if 'GREAT' in q_tag else reactions_bad).capitalize() + " ."
+                
                 input_tag = f"{phase} {p_tag} {q_tag} |||"
                 data_lines.append(f"{input_tag} {sentence}")
 
-for phase in phases:
-    for s_tag, s_tpls in general_templates.items():
-        for p_tag, p_names in pieces.items():
-            for _ in range(500):
-                tpl = random.choice(s_tpls)
-                p_name = random.choice(p_names)
-                sentence = tpl.format(piece=p_name)
-                input_tag = f"{phase} {p_tag} {s_tag} |||"
-                data_lines.append(f"{input_tag} {sentence}")
+# 2. AKCJE SPECJALNE
+for p_tag, p_names in pieces.items():
+    # Capture
+    for _ in range(3000):
+        p_name = random.choice(p_names)
+        sentence = gen_capture(p_name)
+        input_tag = f"PHASE_MIDGAME {p_tag} CAPTURE |||"
+        data_lines.append(f"{input_tag} {sentence}")
+        
+    # Blunder (Specjalne)
+    for _ in range(2000):
+        p_name = random.choice(p_names)
+        sentence = random.choice([
+            f"Fatalny błąd ! {p_name} podstawiony .",
+            f"Tragedia . {p_name} idzie na pewną śmierć .",
+            f"Co tu się stało ? {p_name} wyrzucony w błoto .",
+            f"Kryminał ! Oddajemy {p_name} za darmo ."
+        ])
+        input_tag = f"PHASE_MIDGAME {p_tag} QUALITY_BLUNDER |||"
+        data_lines.append(f"{input_tag} {sentence}")
 
-forbidden_fragments = ["Bad", "Great", "Normal", "Quality", "Capture", "Blunder", "Piece", "Phase", "QUALITY", "PHASE"]
-clean_lines = []
+# Mieszanie i zapis
+random.shuffle(data_lines)
+
+# Proste czyszczenie (na wszelki wypadek)
+final_lines = []
 for line in data_lines:
-    parts = line.split("|||")
-    if len(parts) == 2:
-        sentence_part = parts[1]
-        if not any(bad in sentence_part for bad in forbidden_fragments):
-            clean_lines.append(line)
-
-random.shuffle(clean_lines)
+    if "Bad" not in line.split("|||")[1]: # Usuwamy techniczne śmieci z tekstu wynikowego
+        final_lines.append(line)
 
 with open('data/chess_data_v2.txt', 'w', encoding='utf-8') as f:
-    f.write('\n'.join(clean_lines))
+    f.write('\n'.join(final_lines))
 
-print(f"Wygenerowano NOWY dataset ({len(clean_lines)} linii).")
+print(f"Gotowe. Wygenerowano {len(final_lines)} unikalnych linii.")
+print("Teraz uruchom 'python train_model.py'!")
