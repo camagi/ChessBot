@@ -3,7 +3,6 @@ import queue
 import random
 from collections import deque
 import re
-from .config import MIN_EVAL_CHANGE
 from .local_ai import LocalChessAI
 from .voice import CommentatorVoice
 
@@ -21,18 +20,21 @@ class EsportsCommentator:
         threading.Thread(target=self._worker, daemon=True).start()
 
     def comment_on_move(self, move_polish, move_san, data):
+        # Logika wymuszania komentarza (force)
         force = False
         if data['mate_in'] or data['is_check']: force = True
         if "BŁĄD" in data['quality'] or "Świetny" in data['quality']: force = True
         if '#' in move_san or "+" in move_san: force = True
-        if 'x' in move_san or '=' in move_san: force = True
+        if 'x' in move_san: force = True
         if data['phase'] == "KOŃCÓWKA": force = True
         
         is_pawn = not any(c in move_san[0] for c in ['N','B','R','Q','K'])
+        # Jeśli to nie pionek i nie debiut, warto skomentować
         if not is_pawn and data['phase'] != "DEBIUT":
             force = True
 
-        if not force and abs(data['delta']) >= 0.3:
+        # Jeśli wynik zmienił się drastycznie (np. o 10%)
+        if abs(data['delta']) >= 100: # w centypionach
             force = True
 
         if not force:
@@ -41,9 +43,8 @@ class EsportsCommentator:
 
         self.queue.put((move_polish, move_san, data))
 
-    # --- GRAMATYKA I ODMIANA ---
+    # --- GRAMATYKA ---
     def _get_instrumental_case(self, piece_name):
-        """Mianownik -> Narzędnik (Kim? Czym?)"""
         mapping = {
             "Pion": "pionem", "Skoczek": "skoczkiem", "Goniec": "gońcem",
             "Wieża": "wieżą", "Hetman": "hetmanem", "Król": "królem",
@@ -52,14 +53,12 @@ class EsportsCommentator:
         return mapping.get(piece_name, piece_name)
 
     def _get_player_genitive(self, who):
-        """Mianownik -> Dopełniacz (Kogo? Czego?)"""
         if "Białe" in who: return "Białych"
         if "Czarne" in who: return "Czarnych"
         return who
 
     def _build_natural_intro(self, who, move_polish, san_move):
-        """Tworzy naturalne zdanie z unikaniem powtórzeń"""
-        
+        """Bogatsza baza szablonów"""
         parts = move_polish.split(' ')
         piece_nominative = parts[0]
         rest_of_move = " ".join(parts[1:]) 
@@ -68,26 +67,40 @@ class EsportsCommentator:
             piece_nominative = move_polish
             rest_of_move = ""
 
-        piece_instrumental = self._get_instrumental_case(piece_nominative)
-        player_genitive = self._get_player_genitive(who)
+        piece_instr = self._get_instrumental_case(piece_nominative)
+        player_gen = self._get_player_genitive(who)
         
+        # Lista szablonów - im więcej, tym mniej monotonii
         templates = [
-            f"{who} grają {piece_instrumental} {rest_of_move}.",
+            f"{who} grają {piece_instr} {rest_of_move}.",
             f"{who}. {move_polish}.",
-            f"Teraz {who}. {piece_nominative} wędruje {rest_of_move}.",
-            f"Odpowiedź {player_genitive}. {move_polish}.",
-            f"I {move_polish} w wykonaniu {player_genitive}.",
-            f"{piece_nominative} {player_genitive} {rest_of_move}."
+            f"Decyzja {player_gen}: {move_polish}.",
+            f"Teraz widzimy {piece_instr} {rest_of_move}.",
+            f"{piece_nominative} wędruje {rest_of_move}.",
+            f"{who} wybierają {piece_instr}.",
+            f"Odpowiedź {player_gen}. {move_polish}.",
+            f"I {move_polish} w wykonaniu {player_gen}.",
+            f"Na szachownicy zmiana: {move_polish}.",
+            f"{who} wykonują ruch {piece_instr}."
         ]
         
         if 'x' in san_move:
              templates.extend([
-                 f"{who} decydują się na bicie {piece_instrumental} {rest_of_move}.",
-                 f"{who} atakują! {move_polish}."
+                 f"{who} decydują się na bicie {piece_instr} {rest_of_move}.",
+                 f"{who} atakują! {move_polish}.",
+                 f"Wymiana. {move_polish}.",
+                 f"Agresywne zagranie {player_gen}, bicie na planszy."
              ])
+        
+        if '+' in san_move:
+            templates.extend([
+                f"Szach! {move_polish}.",
+                f"Król {player_gen} zagrożony. {move_polish}."
+            ])
 
+        # Losowanie bez powtórzeń
         selected = random.choice(templates)
-        for _ in range(5):
+        for _ in range(10):
             if selected != self._last_intro_template: break
             selected = random.choice(templates)
             
@@ -121,19 +134,36 @@ class EsportsCommentator:
         return text
 
     def _clean_ai_output(self, text, is_capture):
+        """Filtruje halucynacje AI (oceny wyniku)"""
         if not text: return ""
+        
+        # 1. Usuwanie technicznych tagów
         bad_patterns = [r"quality_\w+", r"phase_\w+", r"piece_\w+", r"capture", r"blunder", r"mate_in_\d"]
         clean_text = text
         for pattern in bad_patterns:
             clean_text = re.sub(pattern, "", clean_text, flags=re.IGNORECASE)
-        clean_text = clean_text.replace("_", " ").strip()
-        clean_text = re.sub(r'\s+', ' ', clean_text)
-
+            
+        # 2. Usuwanie HALUCYNACJI (Słowa zakazane dla AI, bo AI nie zna wyniku)
+        # AI ma opisywać styl, a nie kto wygrywa.
+        forbidden_words = [
+            "dominuje", "dominują", "wygrywa", "przewaga", "przewagę", 
+            "straty", "odrabia", "miażdży", "fatalna", "zwycięstwo",
+            "szala", "wynik", "przegrywa"
+        ]
+        
+        lower_text = clean_text.lower()
+        for word in forbidden_words:
+            if word in lower_text:
+                return "" # Jeśli AI próbuje zgadywać wynik, uciszamy je dla tego zdania
+        
+        # 3. Usuwanie tekstów o biciu, jeśli nie było bicia
         capture_keywords = ["zbija", "bicie", "wymian", "materiał", "znika", "usuwa"]
         if not is_capture:
-            if any(word in clean_text.lower() for word in capture_keywords):
+            if any(word in lower_text for word in capture_keywords):
                 return ""
-        return clean_text
+                
+        clean_text = clean_text.replace("_", " ").replace("|||", "").strip()
+        return re.sub(r'\s+', ' ', clean_text)
 
     def _get_lstm_tag(self, move_san, quality_text, is_check, mate_in, is_capture, phase_text):
         phase_tag = "PHASE_MIDGAME" 
@@ -149,10 +179,6 @@ class EsportsCommentator:
         if "Błąd" in quality_text: return f"{phase_tag} {piece_tag} QUALITY_BAD |||"
         
         if mate_in:
-            abs_mate = abs(mate_in)
-            if abs_mate == 1: return f"{phase_tag} {piece_tag} MATE_IN_1 |||"
-            if abs_mate == 2: return f"{phase_tag} {piece_tag} MATE_IN_2 |||"
-            if abs_mate == 3: return f"{phase_tag} {piece_tag} MATE_IN_3 |||"
             return f"{phase_tag} {piece_tag} QUALITY_GREAT |||"
             
         if "Świetny" in quality_text: return f"{phase_tag} {piece_tag} QUALITY_GREAT |||"
@@ -161,22 +187,28 @@ class EsportsCommentator:
         return f"{phase_tag} {piece_tag} QUALITY_NORMAL |||"
 
     def _get_advantage_comment(self, current_data):
+        """Komentuje zmianę wyniku. NAPRAWIONA SKALA (0-100%)"""
         if len(self.history) == 0: return ""
         if current_data['mate_in'] is not None: return ""
+        
         prev_data = self.history[-1]
-        curr = current_data['w_score']; prev = prev_data['w_score']; diff = curr - prev
         
-        white_opts = ["Szala zwycięstwa przechyla się na stronę Białych.", "Białe wychodzą na prowadzenie.", "Inicjatywa po stronie Białych."]
-        black_opts = ["Przewaga Czarnych rośnie.", "Czarne przejmują inicjatywę.", "Szala przechyla się na stronę Czarnych."]
+        # Wartości są teraz w procentach (np. 58.0)
+        curr = float(current_data['w_score']) 
+        prev = float(prev_data['w_score'])
+        diff = curr - prev # Np. +5.0%
         
-        if diff > 1.0:
-            if curr > 8.0: return "Białe dominują całkowicie."
-            elif prev < 6.0 and curr >= 6.0: return random.choice(white_opts)
-            else: return "Sytuacja Białych się poprawia."
-        elif diff < -1.0:
-            if prev > 7.0 and curr < 6.0: return "Białe tracą przewagę."
-            elif curr < 3.0: return random.choice(black_opts)
-            else: return "Czarne odrabiają straty."
+        # --- LOGIKA ZMIANY (Dynamika) ---
+        if diff > 10.0: # Duży skok dla białych
+            return "Białe przejmują inicjatywę."
+        elif diff < -10.0: # Duży skok dla czarnych
+            return "Czarne przejmują inicjatywę."
+            
+        # --- LOGIKA DOMINACJI (Statyczna) ---
+        # Tylko jeśli wynik jest naprawdę wysoki, a nie 58%
+        if curr > 75.0: return "Białe dominują w tej pozycji."
+        if curr < 25.0: return "Czarne dominują w tej pozycji."
+
         return ""
 
     def _worker(self):
@@ -185,7 +217,8 @@ class EsportsCommentator:
             "Ciekawe posunięcie.", "Zobaczmy co dalej.", "Spokojna gra.", 
             "Obie strony grają uważnie.", "Czekamy na rozwój wypadków.",
             "To mi się podoba.", "Solidne zagranie.", "Klasyka gatunku.",
-            "Bez pośpiechu.", "Gra nabiera tempa."
+            "Bez pośpiechu.", "Gra nabiera tempa.", "Pozycja wygląda stabilnie.",
+            "Standardowy rozwój.", "Szukanie słabych punktów.", "Walka o centrum."
         ]
 
         while True:
@@ -207,10 +240,9 @@ class EsportsCommentator:
 
             try:
                 # 1. INTRO
-                intro_sentence = self._build_natural_intro(data['who'], move_polish, move_san)
-                full_comment = f"{intro_sentence}"
+                full_comment = self._build_natural_intro(data['who'], move_polish, move_san)
                 
-                # 2. AI
+                # 2. AI (Z filtrowaniem)
                 is_capture = 'x' in move_san
                 lstm_tag = self._get_lstm_tag(move_san, data['quality'], data['is_check'], data['mate_in'], is_capture, current_phase)
 
@@ -221,9 +253,14 @@ class EsportsCommentator:
                 if should_ai_speak:
                     raw_ai = self.model.generate_content(lstm_tag)
                     clean_ai = self._clean_ai_output(raw_ai, is_capture)
-                    if clean_ai: full_comment += f" {clean_ai}"
+                    if clean_ai: 
+                        full_comment += f" {clean_ai}"
+                    else:
+                        # Jeśli AI wygenerowało bzdury i je wycięliśmy -> daj fillera
+                        if random.random() < 0.5:
+                            full_comment += f" {random.choice(short_fillers)}"
                 else:
-                    if random.random() < 0.4:
+                    if random.random() < 0.3: # Mniejsza szansa na fillery
                         selected_filler = random.choice(short_fillers)
                         for _ in range(5):
                             if selected_filler != self._last_filler: break
@@ -231,11 +268,11 @@ class EsportsCommentator:
                         self._last_filler = selected_filler
                         full_comment += f" {selected_filler}"
 
-                # 3. PRZEWAGA
+                # 3. DYNAMIKA
                 adv_msg = self._get_advantage_comment(data)
                 if adv_msg: full_comment += f" {adv_msg}"
 
-                # 4. SUGESTIE (Brak słowa "Silnik")
+                # 4. SUGESTIE
                 was_error = ("BŁĄD" in data['quality'] or "FATALNY" in data['quality'])
                 if '#' not in move_san and was_error and data['best_move']:
                     clean_played = move_san.replace('+', '').replace('x', '')
@@ -243,27 +280,17 @@ class EsportsCommentator:
                     
                     if clean_played != clean_best:
                         better_move_pl = self._translate_notation(data['best_move'])
-                        piece_word = better_move_pl.split(' ')[0]
-                        feminine_pieces = ["Wieża", "Roszada", "Dama"]
-                        
-                        # Tutaj jest zmiana - frazy eksperckie zamiast "Silnik sugeruje"
-                        if piece_word in feminine_pieces:
-                             prefixes = [
-                                 "Natomiast lepsza byłaby",
-                                 "Dużo silniejsza była",
-                                 "Należało jednak wybrać",
-                                 "Kluczowa tutaj była"
-                             ]
-                        else:
-                             prefixes = [
-                                 "Natomiast lepszy byłby",
-                                 "Dużo silniejszy był",
-                                 "Należało jednak wybrać",
-                                 "Kluczowy tutaj był"
-                             ]
-                             
+                        # Prosta logika doboru wstępu
+                        prefixes = ["Lepsza była", "Warto było zagrać", "Silnik widzi", "Można było"]
                         full_comment += f" {random.choice(prefixes)} {better_move_pl}."
-                
+
+                # 5. OSTATECZNA WERYFIKACJA SYTUACJI
+                situation_text = data.get('situation', '')
+                if situation_text and "wyrównana" not in situation_text:
+                    # Dodaj tylko jeśli nie kłóci się z tym co już powiedzieliśmy
+                    if "dominu" not in full_comment and "przewag" not in full_comment:
+                        full_comment += f" {situation_text}"
+
                 print(f"[Neural] Tag: {lstm_tag}")
                 print(f"🎙️  KOMENTATOR: {full_comment}\n")
                 
