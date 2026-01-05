@@ -119,16 +119,14 @@ class GameManager:
             current_cp = score_obj.score(mate_score=3000)
             if current_cp is None: current_cp = 0
 
-        # --- SŁOWNY OPIS SYTUACJI (KOREKTA PROGÓW CP) ---
-        # 100 cp = 1 pion. 300 cp = lekka figura.
         if mate_in:
             situation = "Mat wisi w powietrzu!"
-        elif current_cp > 450: situation = "Białe mają miażdżącą przewagę."
-        elif current_cp > 150: situation = "Białe mają wyraźną przewagę."
-        elif current_cp > 60:  situation = "Białe stoją nieco lepiej."
-        elif current_cp < -450: situation = "Czarne mają miażdżącą przewagę."
-        elif current_cp < -150: situation = "Czarne mają wyraźną przewagę."
-        elif current_cp < -60:  situation = "Czarne stoją nieco lepiej."
+        elif current_cp > 500: situation = "Białe mają ogromną przewagę."
+        elif current_cp > 200: situation = "Białe wyraźnie prowadzą."
+        elif current_cp > 80:  situation = "Białe stoją nieco lepiej."
+        elif current_cp < -500: situation = "Czarne mają ogromną przewagę."
+        elif current_cp < -200: situation = "Czarne wyraźnie prowadzą."
+        elif current_cp < -80:  situation = "Czarne stoją nieco lepiej."
         else: situation = "Pozycja jest wyrównana."
 
         best_move_san = None
@@ -148,8 +146,15 @@ class GameManager:
         phase, opening_context = self.determine_phase_and_opening()
         
         quality = "neutralny"
-        if player_delta < -300: quality = "FATALNY BŁĄD"
-        elif player_delta < -100: quality = "Błąd"
+        
+        # PROGI JAKOŚCI
+        # Niedokładność: 0.5 - 1.0 (50-100 cp)
+        # Błąd: > 1.0 (100 cp)
+        threshold_blunder = -400 if self.turn_counter < 12 else -300
+        threshold_mistake = -150 if self.turn_counter < 12 else -100
+        
+        if player_delta < threshold_blunder: quality = "FATALNY BŁĄD"
+        elif player_delta < threshold_mistake: quality = "Błąd"
         elif player_delta < -50: quality = "Niedokładność"
         elif player_delta > 50: quality = "Dobry ruch"
         elif player_delta > 150: quality = "Świetny ruch"
