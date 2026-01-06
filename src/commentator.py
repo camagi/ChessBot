@@ -29,7 +29,7 @@ class EsportsCommentator:
         mapping = {
             "Pion": "pionem", "Pionek": "pionkiem",
             "Skoczek": "skoczkiem", "Koń": "koniem",
-            "Goniec": "gońcem",
+            "Goniec": "gońcem", "Laufer": "laufrem",
             "Wieża": "wieżą", 
             "Hetman": "hetmanem", "Królowa": "królową",
             "Król": "królem",
@@ -157,6 +157,31 @@ class EsportsCommentator:
                 clean_text += '.'
         return clean_text
 
+    def _sanitize_hallucinations(self, text, move_polish):
+        """Podmienia błędne nazwy figur TYLKO w tekście AI, nie dotyka sugestii."""
+        piece_map = {
+            "pion": "pion", "pionek": "pion", "piona": "pion", "pionem": "pion",
+            "skoczek": "skoczek", "koń": "skoczek", "skoczka": "skoczek", "skoczkiem": "skoczek",
+            "goniec": "goniec", "laufer": "goniec", "gońca": "goniec", "gońcem": "goniec",
+            "wieża": "wieża", "wieżę": "wieża", "wieżą": "wieża",
+            "hetman": "hetman", "dama": "hetman", "hetmana": "hetman", "hetmanem": "hetman", "królowa": "hetman",
+            "król": "król", "króla": "król", "królem": "król", "monarcha": "król"
+        }
+
+        actual_piece = move_polish.split(' ')[0]
+        actual_key = actual_piece.lower()
+        if actual_key == "pionek": actual_key = "pion"
+        if actual_key == "koń": actual_key = "skoczek"
+
+        lower_text = text.lower()
+        
+        for word, base_type in piece_map.items():
+            if word in lower_text:
+                if base_type != actual_key:
+                    pattern = re.compile(re.escape(word), re.IGNORECASE)
+                    text = pattern.sub(actual_piece, text)
+        return text
+
     def _get_lstm_tag(self, move_san, quality_text, is_check, mate_in, is_capture, phase_text):
         first_char = move_san[0]
         piece_tag = "PIECE_P"
@@ -212,7 +237,7 @@ class EsportsCommentator:
         backup_fillers = [
             "Pozycja wymaga namysłu.", 
             "Czekamy na rozwój wydarzeń.", 
-            "Obie strony grają uważnie.",
+            "Obie strony grają bardzo uważnie.",
             "Sytuacja na planszy się komplikuje.",
             "To jest moment zwrotny.",
             "Solidne posunięcie."
@@ -224,10 +249,7 @@ class EsportsCommentator:
 
             move_polish, move_san, data = item
             
-            # --- LOGIKA "GADATLIWOŚCI" (CHATTER) ---
-            # Jeśli ruch jest WAŻNY (błąd, szach, mat, bicie) -> MÓW ZAWSZE (100%)
-            # Jeśli ruch jest NEUTRALNY -> MÓW RZADZIEJ (50%)
-            
+            # --- FILTR GADATLIWOŚCI ---
             is_important = (
                 "FATALNY" in data['quality'] or 
                 "Błąd" in data['quality'] or 
@@ -238,15 +260,13 @@ class EsportsCommentator:
                 data['mate_in'] is not None
             )
 
-            # Rzut kością: Jeśli nie jest ważny, mamy 50% szans na pominięcie
             if not is_important and random.random() < 0.5:
-                # Ciche dodanie do historii (żeby wiedział co się działo) i koniec
                 self.history.append(data)
                 self.queue.task_done()
                 print(f"🎙️  (Pominięto komentarz dla: {move_san})\n")
                 continue
 
-            # --- DALEJ STANDARDOWE GENEROWANIE ---
+            # --- GENEROWANIE ---
             final_text = ""
             attempts = 0
             
@@ -261,9 +281,14 @@ class EsportsCommentator:
                 raw_ai = self.model.generate_content(lstm_tag)
                 clean_ai = self._clean_ai_output(raw_ai, is_capture, data['quality'], intro)
                 
+                # --- NAPRAWA LOGIKI: STRAŻNIK DZIAŁA TYLKO NA AI ---
+                # Dzięki temu nie "poprawi" sugestii silnika, które mogą dotyczyć innej figury
+                clean_ai = self._sanitize_hallucinations(clean_ai, move_polish)
+
                 parts = [intro]
                 if clean_ai: parts.append(clean_ai)
                 
+                # --- SUGESTIE (Teraz dodawane PO sanitizacji AI) ---
                 is_bad = "FATALNY" in data['quality'] or "Błąd" in data['quality']
                 if is_bad:
                     if data['best_move']:
