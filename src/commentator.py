@@ -14,13 +14,13 @@ class EsportsCommentator:
         self.history = deque(maxlen=2)
         
         self._last_intro_template = ""
+        self._last_ai_text = ""
         
         threading.Thread(target=self._worker, daemon=True).start()
 
     def comment_on_move(self, move_polish, move_san, data):
         self.queue.put((move_polish, move_san, data))
 
-    # --- JĘZYK POLSKI (NARZĘDNIK - Kim? Czym?) ---
     def _get_instrumental_case(self, piece_name):
         mapping = {
             "Pion": "pionem", "Skoczek": "skoczkiem", "Goniec": "gońcem",
@@ -36,22 +36,21 @@ class EsportsCommentator:
 
     def _build_natural_intro(self, who, move_polish, san_move):
         parts = move_polish.split(' ')
-        piece_nominative = parts[0] # Mianownik (np. Skoczek)
+        piece_nominative = parts[0]
         rest_of_move = " ".join(parts[1:]) 
         
         if "Roszada" in move_polish:
             piece_nominative = move_polish
             rest_of_move = ""
 
-        piece_instr = self._get_instrumental_case(piece_nominative) # Narzędnik (np. skoczkiem)
-        player_gen = self._get_player_genitive(who) # Dopełniacz (np. Białych)
+        piece_instr = self._get_instrumental_case(piece_nominative)
+        player_gen = self._get_player_genitive(who)
         
         is_capture_pl = "bije" in move_polish or 'x' in san_move
         
         templates = []
         if is_capture_pl:
             target = rest_of_move.replace("bije na ", "").replace("bije ", "")
-            # Neutralne wstępy do bicia
             templates = [
                 f"Wymiana na planszy. {piece_nominative} bierze na {target}.",
                 f"Decyzja o biciu. {piece_nominative} eliminuje figurę.",
@@ -61,15 +60,14 @@ class EsportsCommentator:
                 f"Znika figura z {target}."
             ]
         else:
-            # Neutralne wstępy do ruchu (POPRAWIONA GRAMATYKA)
             templates = [
                 f"Widzimy {move_polish}.",
-                f"{who} grają {piece_instr}.",          # Białe grają skoczkiem (OK)
+                f"{who} grają {piece_instr}.",
                 f"Teraz {piece_nominative} wędruje {rest_of_move}.",
                 f"Ruch {player_gen}: {move_polish}.",
                 f"Odpowiedź na planszy: {move_polish}.",
                 f"I {move_polish}. Zobaczmy co dalej.",
-                f"{who} ruszają {piece_instr}.",        # Białe ruszają skoczkiem (OK)
+                f"{who} ruszają {piece_instr}.",
                 f"Kolejne posunięcie, {move_polish}."
             ]
         
@@ -80,7 +78,6 @@ class EsportsCommentator:
                 f"Atak na króla. {piece_nominative} nie odpuszcza."
             ]
             
-        # PRIORYTET MATA
         if '#' in san_move:
             templates = [
                 f"I to jest koniec! {piece_nominative} matuje!",
@@ -110,7 +107,7 @@ class EsportsCommentator:
         if is_capture: text = f"{piece_name} bije na {destination}"
         return text
 
-    def _clean_ai_output(self, text, is_capture, quality):
+    def _clean_ai_output(self, text, is_capture, quality, intro_text):
         if not text: return ""
         bad_patterns = [r"quality_\w+", r"phase_\w+", r"piece_\w+", r"capture", r"blunder", r"mate_in_\d"]
         clean_text = text
@@ -118,8 +115,13 @@ class EsportsCommentator:
             clean_text = re.sub(pattern, "", clean_text, flags=re.IGNORECASE)
         lower_text = clean_text.lower()
 
+        # --- FILTRY JĘZYKOWE ---
+        # 1. Anty-powtórzenia (Bicie)
         if is_capture:
+            if "bicie" in lower_text and "bicie" in intro_text.lower(): return ""
+            if "wymiana" in lower_text and "wymiana" in intro_text.lower(): return ""
             if any(w in lower_text for w in ["pasywnie", "rozwój", "zachowawczo", "blokuje"]): return ""
+
         if "BŁĄD" in quality or "Niedokładność" in quality:
             if any(w in lower_text for w in ["świetny", "dobry", "solidnie", "perfekcyjnie", "planem", "znakomite"]): return ""
         if "Świetny" in quality or "Dobry" in quality:
@@ -194,20 +196,24 @@ class EsportsCommentator:
             
             full_parts = []
             
+            # 1. INTRO
             intro = self._build_natural_intro(data['who'], move_polish, move_san)
             full_parts.append(intro)
 
+            # 2. AI
             is_capture = 'x' in move_san
             lstm_tag = self._get_lstm_tag(move_san, data['quality'], data['is_check'], data['mate_in'], is_capture, data['phase'])
             
             raw_ai = self.model.generate_content(lstm_tag)
-            clean_ai = self._clean_ai_output(raw_ai, is_capture, data['quality'])
+            # Przekazujemy intro, aby sprawdzić powtórzenia
+            clean_ai = self._clean_ai_output(raw_ai, is_capture, data['quality'], intro)
             
             ai_spoken = False
             if clean_ai:
                 full_parts.append(clean_ai)
                 ai_spoken = True
             
+            # 3. REAKCJE NA BŁĘDY
             is_bad = "FATALNY" in data['quality'] or "Błąd" in data['quality'] or "Niedokładność" in data['quality']
             
             if is_bad:
