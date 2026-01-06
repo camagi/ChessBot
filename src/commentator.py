@@ -18,7 +18,7 @@ class EsportsCommentator:
         self._last_ai_text = ""
         self._last_filler = ""
         
-        self._recent_phrases = deque(maxlen=6) 
+        self._recent_phrases = deque(maxlen=8) 
         
         threading.Thread(target=self._worker, daemon=True).start()
 
@@ -29,7 +29,7 @@ class EsportsCommentator:
         mapping = {
             "Pion": "pionem", "Pionek": "pionkiem",
             "Skoczek": "skoczkiem", "Koń": "koniem",
-            "Goniec": "gońcem", "Laufer": "laufrem",
+            "Goniec": "gońcem",
             "Wieża": "wieżą", 
             "Hetman": "hetmanem", "Królowa": "królową",
             "Król": "królem",
@@ -143,14 +143,14 @@ class EsportsCommentator:
         if "błąd" in intro_lower and "błąd" in lower_text: return ""
         if "świetn" in intro_lower and "świetn" in lower_text: return ""
 
-        forbidden = ["silnik", "komputer", "moim zdaniem", "ja bym", "wariant", "analiza"]
+        forbidden = ["silnik", "komputer", "moim zdaniem", "ja bym", "wariant", "analiza", "my", "nasz"]
         if any(w in lower_text for w in forbidden): return ""
         
         clean_text = clean_text.replace("_", " ").replace("|||", "").strip()
         clean_text = re.sub(r'\s+', ' ', clean_text)
         
         clean_text = clean_text.replace(" .", ".").replace(" ,", ",").replace(" !", "!").replace(" ?", "?")
-
+        
         if len(clean_text) > 1:
             clean_text = clean_text[0].upper() + clean_text[1:]
             if clean_text[-1] not in ['.', '!', '?']:
@@ -188,8 +188,8 @@ class EsportsCommentator:
         except: return ""
         diff = curr - prev 
         
-        white_opts = ["Białe przejmują stery!", "Szala zwycięstwa przechyla się na stronę Białych.", "Białe dociskają śrubę."]
-        black_opts = ["Czarne kontratakują!", "Inicjatywa w rękach Czarnych.", "Czarne budują solidną przewagę."]
+        white_opts = ["Białe przejmują stery.", "Szala zwycięstwa przechyla się na stronę Białych.", "Białe dociskają śrubę."]
+        black_opts = ["Czarne kontratakują.", "Inicjatywa w rękach Czarnych.", "Czarne budują solidną przewagę."]
         
         if diff > 8.0: 
             if curr > 60.0: return random.choice(white_opts)
@@ -204,15 +204,18 @@ class EsportsCommentator:
             if len(text_clean) > 10 and (text_clean in recent_clean or recent_clean in text_clean):
                 return True
             ratio = SequenceMatcher(None, text_clean, recent_clean).ratio()
-            if ratio > 0.5: 
+            if ratio > 0.6: 
                 return True
         return False
 
     def _worker(self):
-        short_fillers = [
-            "Zobaczymy co z tego wyniknie.", "Robi się gorąco.", 
-            "Obie strony grają bardzo uważnie.", "Ciekawe, co teraz wymyśli rywal.",
-            "To wymaga głębszego namysłu.", "Solidna gra pozycyjna."
+        backup_fillers = [
+            "Pozycja wymaga namysłu.", 
+            "Czekamy na rozwój wydarzeń.", 
+            "Obie strony grają uważnie.",
+            "Sytuacja na planszy się komplikuje.",
+            "To jest moment zwrotny.",
+            "Solidne posunięcie."
         ]
 
         while True:
@@ -221,17 +224,38 @@ class EsportsCommentator:
 
             move_polish, move_san, data = item
             
+            # --- LOGIKA "GADATLIWOŚCI" (CHATTER) ---
+            # Jeśli ruch jest WAŻNY (błąd, szach, mat, bicie) -> MÓW ZAWSZE (100%)
+            # Jeśli ruch jest NEUTRALNY -> MÓW RZADZIEJ (50%)
+            
+            is_important = (
+                "FATALNY" in data['quality'] or 
+                "Błąd" in data['quality'] or 
+                "Świetny" in data['quality'] or 
+                '#' in move_san or 
+                '+' in move_san or 
+                'x' in move_san or
+                data['mate_in'] is not None
+            )
+
+            # Rzut kością: Jeśli nie jest ważny, mamy 50% szans na pominięcie
+            if not is_important and random.random() < 0.5:
+                # Ciche dodanie do historii (żeby wiedział co się działo) i koniec
+                self.history.append(data)
+                self.queue.task_done()
+                print(f"🎙️  (Pominięto komentarz dla: {move_san})\n")
+                continue
+
+            # --- DALEJ STANDARDOWE GENEROWANIE ---
             final_text = ""
             attempts = 0
             
             while attempts < 3:
-                # 1. INTRO
-                skip_intro = random.random() < 0.15 and not any(x in data['quality'] for x in ["FATALNY", "Błąd", "Świetny"]) and '#' not in move_san
+                skip_intro = random.random() < 0.10 and not is_important
                 intro = ""
                 if not skip_intro:
                     intro = self._build_dynamic_intro(data['who'], move_polish, move_san, data['quality'])
 
-                # 2. AI
                 is_capture = 'x' in move_san
                 lstm_tag = self._get_lstm_tag(move_san, data['quality'], data['is_check'], data['mate_in'], is_capture, data['phase'])
                 raw_ai = self.model.generate_content(lstm_tag)
@@ -240,41 +264,39 @@ class EsportsCommentator:
                 parts = [intro]
                 if clean_ai: parts.append(clean_ai)
                 
-                # 3. REAKCJE NA BŁĘDY (POPRAWIONE)
                 is_bad = "FATALNY" in data['quality'] or "Błąd" in data['quality']
                 if is_bad:
-                    if not clean_ai:
-                        bad_fillers = ["To może być krytyczny błąd.", "Sytuacja dramatycznie się zmienia."]
-                        parts.append(random.choice(bad_fillers))
-                    
                     if data['best_move']:
                         clean_played = move_san.replace('+', '').replace('x', '')
                         clean_best = data['best_move'].replace('+', '').replace('x', '').replace('#', '')
                         if clean_played != clean_best:
-                            should_suggest = "FATALNY" in data['quality'] or ("Błąd" in data['quality'] and random.random() < 0.5)
+                            should_suggest = "FATALNY" in data['quality'] or ("Błąd" in data['quality'] and random.random() < 0.6)
                             if should_suggest:
                                 better_pl = self._translate_notation(data['best_move'])
-                                # --- ZMIANA: Wywalono "Silnik sugerował" ---
                                 sugg_templates = [
-                                    f"Lepszą opcją było {better_pl}.",
-                                    f"Należało zagrać {better_pl}.",
+                                    f"Lepsza opcja to {better_pl}.",
+                                    f"Alternatywą było zagranie: {better_pl}.",
                                     f"Eksperci wskazaliby tu raczej na {better_pl}.",
                                     f"Znacznie solidniej wyglądało {better_pl}.",
-                                    f"Alternatywą było proste {better_pl}."
+                                    f"Można było zagrać: {better_pl}."
                                 ]
                                 parts.append(random.choice(sugg_templates))
                 else:
-                    if not clean_ai and random.random() < 0.2:
-                        parts.append(random.choice(short_fillers))
+                    if not clean_ai and random.random() < 0.3:
+                        parts.append(random.choice(backup_fillers))
 
-                # 4. PRZEWAGA
                 if not is_bad and '#' not in move_san:
                     adv_msg = self._get_advantage_comment(data)
                     if adv_msg: parts.append(adv_msg)
 
-                candidate = " ".join(parts).strip()
-                candidate = re.sub(r'\s+', ' ', candidate)
-                candidate = candidate.replace(" .", ".").replace(" ,", ",").replace(" !", "!").replace(" ?", "?")
+                final_parts = []
+                for p in parts:
+                    if p.strip():
+                        seg = p.strip()
+                        if seg[-1] not in ['.', '!', '?']: seg += '.'
+                        final_parts.append(seg)
+
+                candidate = " ".join(final_parts)
 
                 if not self._is_repetitive(candidate):
                     final_text = candidate
@@ -282,12 +304,14 @@ class EsportsCommentator:
                 
                 attempts += 1
             
-            if not final_text:
-                final_text = candidate
+            if not final_text or len(final_text) < 5:
+                intro = self._build_dynamic_intro(data['who'], move_polish, move_san, data['quality'])
+                filler = random.choice(backup_fillers)
+                final_text = f"{intro} {filler}"
 
             if final_text:
                 print(f"🎙️  KOMENTATOR: {final_text}\n")
-                mood = "HIGH" if (is_bad or "Świetny" in data['quality'] or '#' in move_san or data['is_check']) else "NORMAL"
+                mood = "HIGH" if (is_important) else "NORMAL"
                 self.voice.say(final_text, mood=mood)
                 self._recent_phrases.append(final_text)
             

@@ -3,11 +3,15 @@ import queue
 import pygame
 import os
 import time
-import uuid
-from gtts import gTTS
+import subprocess
+
+# --- KONFIGURACJA ŚCIEŻEK DO PIPERA ---
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PIPER_DIR = os.path.join(BASE_DIR, 'piper_tts')
+PIPER_EXE = os.path.join(PIPER_DIR, 'piper.exe')
+MODEL_PATH = os.path.join(PIPER_DIR, 'pl_PL-mc_speech-medium.onnx')
 
 # --- GLOBALNA FLAGA STANU ---
-# Pozwala main.py sprawdzić, czy wątek głosowy właśnie pracuje
 IS_BUSY = False
 
 def is_speaking():
@@ -17,77 +21,97 @@ def is_speaking():
 class CommentatorVoice:
     def __init__(self):
         self.queue = queue.Queue()
+        self.temp_file = os.path.join(BASE_DIR, "temp_commentary.wav")
+        
+        # Inicjalizacja Pygame Mixer
         try:
-            # Inicjalizacja z bardzo wysoką częstotliwością (prędkość)
             pygame.mixer.quit()
-            pygame.mixer.init(frequency=65000, buffer=512) 
-        except: pass
+            # 22050Hz to natywna jakość modelu medium
+            pygame.mixer.init(frequency=22050, buffer=1024)
+        except Exception as e:
+            print(f"Błąd inicjalizacji audio: {e}")
+
+        # Diagnostyka plików
+        if not os.path.exists(PIPER_EXE):
+            print(f"⚠️ BŁĄD: Nie widzę pliku {PIPER_EXE}")
+        if not os.path.exists(MODEL_PATH):
+            print(f"⚠️ BŁĄD: Nie widzę modelu {MODEL_PATH}")
+
         threading.Thread(target=self._worker, daemon=True).start()
 
     def say(self, text, mood="NORMAL"):
         if not text: return
         clean_text = text.replace('🎙️', '').replace('*', '').strip()
+        
         if len(clean_text) > 1:
             self.queue.put((clean_text, mood))
 
     def _worker(self):
         global IS_BUSY
+        
         while True:
-            # To blokuje wątek w oczekiwaniu na zadanie
             item = self.queue.get()
             if item is None: break
             
-            # --- START PRACY ---
             IS_BUSY = True
+            text, mood = item
             
             try:
-                text, mood = item
-                unique_filename = f"tts_{uuid.uuid4().hex}.mp3"
+                # --- ZMIANA PRĘDKOŚCI ---
+                # 1.0 = standard modelu (dość szybki)
+                # 1.15 = lekko zwolniony (idealny balans)
                 
-                # 1. GENEROWANIE (gTTS)
-                try:
-                    tts = gTTS(text, lang='pl')
-                    tts.save(unique_filename)
-                    
-                    # --- EKSTREMALNA KONFIGURACJA (ULTRA SZYBKO I CICHO) ---
-                    if mood == "HIGH":
-                        # Emocje: Nieco głośniej, prędkość MAX
-                        volume_level = 0.05   # Było 0.35 -> Teraz ultra cicho
-                        playback_freq = 70000 # Było 48000 -> Turbo prędkość
-                    else:
-                        # Normalnie: Prawie niesłyszalne tło, prędkość MAX
-                        volume_level = 0.03   # Było 0.25 -> Cichutkie tło
-                        playback_freq = 60000 # Było 44100 -> Bardzo szybko
-                    
-                    # 2. ODTWARZANIE (Pygame)
-                    try:
-                        pygame.mixer.quit()
-                        pygame.mixer.init(frequency=playback_freq, buffer=512)
-                        
-                        if os.path.exists(unique_filename) and os.path.getsize(unique_filename) > 0:
-                            pygame.mixer.music.load(unique_filename)
-                            pygame.mixer.music.set_volume(volume_level)
-                            pygame.mixer.music.play(fade_ms=10) # Bardzo krótki fade
-                            
-                            # Czekaj aż skończy grać
-                            while pygame.mixer.music.get_busy():
-                                time.sleep(0.01) # Szybsze próbkowanie
-                            
-                            pygame.mixer.music.unload()
-                    except Exception as e:
-                        print(f"[Audio Play Error]: {e}")
+                speed = "1.15" 
+                
+                if mood == "HIGH":
+                    # Przy emocjach wracamy do naturalnej szybkości modelu (1.0)
+                    # Będzie to odczuwalne przyspieszenie względem 1.15
+                    speed = "1.0" 
+                
+                # 2. GENEROWANIE
+                cmd = [
+                    PIPER_EXE,
+                    '--model', MODEL_PATH,
+                    '--length_scale', speed,
+                    '--output_file', self.temp_file
+                ]
 
-                except Exception as e:
-                    print(f"[Voice Critical Error]: {e}")
-                
-                # Sprzątanie pliku
-                if os.path.exists(unique_filename):
-                    try:
-                        time.sleep(0.01)
-                        os.remove(unique_filename)
-                    except: pass
-            
-            finally:
-                # --- KONIEC PRACY ---
-                IS_BUSY = False
-                self.queue.task_done()
+                startupinfo = None
+                if os.name == 'nt':
+                    startupinfo = subprocess.STARTUPINFO()
+                    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+
+                process = subprocess.Popen(
+                    cmd, 
+                    stdin=subprocess.PIPE, 
+                    stdout=subprocess.DEVNULL, 
+                    stderr=subprocess.DEVNULL,
+                    startupinfo=startupinfo
+                )
+                process.communicate(input=text.encode('utf-8'))
+
+                # 3. ODTWARZANIE
+                if os.path.exists(self.temp_file) and os.path.getsize(self.temp_file) > 0:
+                    pygame.mixer.music.load(self.temp_file)
+                    
+                    # --- ZMIANA GŁOŚNOŚCI ---
+                    # 0.3 = 30% mocy (czyli 70% ciszej niż max)
+                    pygame.mixer.music.set_volume(0.3) 
+                    
+                    pygame.mixer.music.play()
+
+                    while pygame.mixer.music.get_busy():
+                        time.sleep(0.05)
+                    
+                    pygame.mixer.music.unload()
+
+            except Exception as e:
+                print(f"[Voice Error]: {e}")
+
+            if os.path.exists(self.temp_file):
+                try:
+                    os.remove(self.temp_file)
+                except: pass
+
+            IS_BUSY = False
+            self.queue.task_done()
