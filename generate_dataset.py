@@ -1,9 +1,10 @@
 import random
 import os
 
-# Zwiększamy, bo mamy dużo szablonów i chcemy, żeby model widział każdy wielokrotnie
+# Duża liczba próbek dla płynności modelu
 SAMPLES_PER_CATEGORY = 6000 
 
+# Twoja lista figur (STANDARDOWA)
 pieces = {
     'PIECE_P': ['Pion', 'Pionek'], 
     'PIECE_N': ['Skoczek', 'Koń'], 
@@ -16,181 +17,231 @@ pieces = {
 templates = {
     'PHASE_OPENING': {
         'QUALITY_GREAT': [
-            "Świetny start, {piece} zajmuje idealną pozycję .",
-            "Bardzo solidne otwarcie, pełna kontrola centrum od samego początku .",
-            "To mi się podoba, {piece} wchodzi w grę z konkretnym planem .",
-            "Agresywnie o inicjatywę, {piece} nie bierze jeńców .",
-            "Książkowe rozegranie, {piece} stoi tam gdzie powinien według teorii .",
-            "Presja od pierwszych minut, {piece} ustawia grę pod dyktando .",
-            "Znakomite wyczucie tempa, rywal może mieć kłopoty .",
-            "To ustawienie daje spore szanse na atak w przyszłości .",
-            "Bardzo konkretna decyzja, walka o przestrzeń na skrzydle .",
-            "Profesjonalne wyjście z debiutu, figury współpracują .",
-            "Aktywnie! {piece} szuka guza, i to w dobrym tego słowa znaczeniu .",
-            "Ten ruch ustawia całą strategię na najbliższe minuty .",
-            "Mocne posunięcie, {piece} paraliżuje rozwój przeciwnika .",
-            "Wygląda to na głębokie przygotowanie domowe .",
-            "Zdecydowanie i do przodu, {piece} zajmuje kluczową placówkę ."
+            "Świetny start, {piece} wchodzi idealnie w tempo .",
+            "Bardzo solidne otwarcie, pełna kontrola środka .",
+            "To mi się podoba, {piece} wchodzi w grę z pomysłem .",
+            "Agresywnie o inicjatywę, bez zbędnego czekania .",
+            "Książkowe rozegranie, {piece} stoi tam gdzie powinien .",
+            "Presja od pierwszych minut, gra ustawiona pod dyktando .",
+            "Znakomite wyczucie tempa .",
+            "To ustawienie daje spore szanse na atak .",
+            "Bardzo konkretna decyzja, walka o miejsce na planszy .",
+            "Profesjonalne wyjście z debiutu, figury grają razem .",
+            "Aktywnie! Szukanie dymu już na starcie .",
+            "Ten ruch ustawia grę na najbliższe minuty .",
+            "Mocne posunięcie, paraliż rozwoju rywala .",
+            "Wygląda to na głębokie przygotowanie w domu .",
+            "Zdecydowanie i do przodu, kluczowe pole zajęte .",
+            "Kapitalne otwarcie, {piece} od razu ciśnie .",
+            "To jest właśnie nowoczesna gra .",
+            "Zero strachu, {piece} wchodzi w centrum .",
+            "Znakomita koordynacja, wszystko tu pasuje .",
+            "Rywal zepchnięty do defensywy już na starcie ."
         ],
         'QUALITY_BAD': [
-            "Zbyt pasywnie, {piece} blokuje własne figury i zatyka pozycję .",
-            "Dziwna decyzja, strata cennego tempa w debiucie .",
-            "To wygląda na błąd, {piece} stoi na bardzo złym polu .",
-            "Niepotrzebne osłabienie pozycji króla, to się może zemścić .",
-            "Ten ruch oddaje inicjatywę przeciwnikowi praktycznie za darmo .",
-            "Wygląda na to, że pomylono warianty debiutowe .",
-            "Bardzo ryzykowne otwarcie pozycji, król jest odsłonięty .",
-            "Brak walki o centrum, rywal to natychmiast wykorzysta .",
-            "Niezrozumiałe posunięcie na tym etapie partii .",
-            "Trochę to niemrawe, {piece} nie ma tam przyszłości .",
-            "Zablokowanie własnego gońca, to jest błąd pozycyjny .",
-            "Strata czasu, {piece} wykonuje pusty przelot .",
-            "To jest zaproszenie rywala do ataku ."
+            "Zbyt pasywnie, zatykanie własnych figur .",
+            "Dziwna decyzja, strata tempa .",
+            "To wygląda na błąd, {piece} stoi słabo .",
+            "Niepotrzebne osłabienie pozycji króla .",
+            "Ten ruch oddaje inicjatywę przeciwnikowi .",
+            "Chyba pomylono warianty debiutowe .",
+            "Bardzo ryzykowne otwarcie, to się prosi o kłopoty .",
+            "Brak walki o środek, rywal to wykorzysta .",
+            "Niezrozumiałe posunięcie na tym etapie .",
+            "Trochę to niemrawe, brak perspektyw .",
+            "Zablokowanie gońca, to jest błąd .",
+            "Strata czasu, pusty przelot tą figurą .",
+            "To jest zaproszenie rywala do ataku .",
+            "Opóźniony rozwój, to się zemści .",
+            "Niefortunne ustawienie, {piece} nie ma czym oddychać .",
+            "Tym ruchem oddano przewagę .",
+            "Eksperymentalne zagranie, ale słabe .",
+            "Co to za wymysł ? To nie wygląda dobrze ."
         ],
         'QUALITY_NORMAL': [
-            # NAJWIĘKSZA KATEGORIA - TU POTRZEBA RÓŻNORODNOŚCI
-            "Spokojny rozwój, {piece} poprawia swoje statystyki .",
-            "Standardowe zagranie, budujemy strukturę pionową .",
+            "Spokojny rozwój, {piece} poprawia pozycję .",
+            "Standardowe zagranie, budujemy strukturę .",
             "Gra toczy się swoim rytmem, {piece} wchodzi do akcji .",
-            "Klasyka gatunku, wyprowadzanie figur na aktywne pola .",
-            "Bez szaleństw, {piece} zajmuje logiczne miejsce na desce .",
-            "Trwa badanie sił, nikt nie chce się zbytnio odsłonić .",
-            "Solidnie, {piece} pilnuje kluczowych pól w centrum .",
-            "Typowy manewr w tym wariancie otwarcia .",
-            "Konsolidacja pozycji, czekamy na rozwój wydarzeń .",
-            "Naturalny ruch, zgodny z zasadami gry .",
-            "Powolne manewrowanie, {piece} szuka perspektyw .",
-            "Spokojnie do przodu, {piece} zyskuje nieco przestrzeni .",
-            "Cierpliwa gra, budowanie solidnych fundamentów pod atak .",
-            "Pozycja jest stabilna, gramy dalej swoje .",
-            "Ostrożnie, {piece} nie chce popełnić prostego błędu .",
-            "Logiczne posunięcie w tej fazie gry .",
-            "Normalny ruch rozwijający, nic dodać nic ująć .",
-            "Po prostu rozwój, {piece} wchodzi do gry .",
-            "Bez ryzyka, {piece} staje na bezpiecznym polu .",
-            "Rutynowe zagranie, znane z wielu partii .",
-            "Spokojnie, {piece} robi miejsce dla innych figur .",
-            "Kontrola centrum, {piece} wykonuje swoją pracę .",
+            "Klasyka, wyprowadzanie figur na aktywne pola .",
+            "Bez szaleństw, logiczne miejsce na desce .",
+            "Trwa badanie sił, nikt nie chce się odsłonić .",
+            "Solidnie, {piece} pilnuje ważnych pól .",
+            "Typowy manewr w tym wariancie .",
+            "Konsolidacja, czekamy na rozwój wydarzeń .",
+            "Naturalny ruch, zgodny z zasadami .",
+            "Powolne manewrowanie, szukanie szans .",
+            "Spokojnie do przodu, zyskiwanie przestrzeni .",
+            "Cierpliwa gra, budowanie fundamentów .",
+            "Pozycja jest stabilna, gra toczy się dalej .",
+            "Ostrożnie, unikanie prostych błędów .",
+            "Logiczne posunięcie w tej fazie .",
+            "Normalny ruch rozwijający .",
+            "Po prostu rozwój, wejście do gry .",
+            "Bez ryzyka, bezpieczne pole dla figury .",
+            "Rutynowe zagranie .",
+            "Spokojnie, robienie miejsca dla innych figur .",
+            "Kontrola centrum, {piece} robi swoje .",
             "Solidna gra, na razie bez fajerwerków .",
-            "Kolejny etap rozwoju, {piece} dołącza do armii ."
+            "Kolejny etap rozwoju, dołączenie do gry .",
+            "Standardowa procedura w debiucie .",
+            "Pozycja jest równa .",
+            "Rozsądna kontynuacja, {piece} patrzy na centrum .",
+            "Kolejna cegiełka do budowy pozycji .",
+            "Bezpiecznie i solidnie .",
+            "Typowy ruch, znany z wielu partii ."
         ]
     },
     'PHASE_MIDGAME': {
         'QUALITY_GREAT': [
-            "Ależ ruch ! {piece} całkowicie zmienia obraz gry na korzyść .",
-            "Genialna wizja, {piece} paraliżuje obronę rywala .",
-            "To jest dominacja, przeciwnik nie ma dobrych odpowiedzi .",
-            "Kapitalne wejście, {piece} stwarza ogromne zagrożenie matowe .",
-            "Znakomite wykorzystanie motywu taktycznego, brawo .",
-            "Silnik ocenia to bardzo wysoko, {piece} rządzi na planszy .",
-            "Precyzyjne uderzenie w słaby punkt obrony .",
-            "Ten ruch otwiera prostą drogę do wygranej .",
-            "Majstersztyk pozycyjny, {piece} stoi teraz jak czołg .",
-            "Niesamowite wyczucie dynamiki, {piece} wchodzi w tempo .",
-            "To może być punkt zwrotny, {piece} przejmuje inicjatywę .",
-            "Świetnie policzone, {piece} jest nietykalny ."
+            "Ależ ruch ! Całkowita zmiana sytuacji .",
+            "Genialna wizja, paraliż obrony rywala .",
+            "To jest dominacja, brak dobrych odpowiedzi .",
+            "Kapitalne wejście, ogromne zagrożenie .",
+            "Znakomite wykorzystanie taktyki .",
+            "Bardzo silny ruch, dominacja na planszy .",
+            "Precyzyjne uderzenie w słaby punkt .",
+            "Ten ruch otwiera drogę do wygranej .",
+            "Majstersztyk, {piece} stoi idealnie .",
+            "Niesamowite wyczucie dynamiki .",
+            "To może być punkt zwrotny, przejęcie gry .",
+            "Świetnie policzone, {piece} jest nietykalny .",
+            "Fenomenalne zagranie, brawo .",
+            "Komputerowy ruch, człowiek by tego nie wymyślił .",
+            "Totalny paraliż pozycji przeciwnika .",
+            "Prawdziwy cios, obrona pęka .",
+            "Znakomite wyczucie momentu .",
+            "Atak nabiera tempa, robi się gorąco ."
         ],
         'QUALITY_BAD': [
-            "Poważny błąd pozycyjny, {piece} traci kontrolę nad grą .",
-            "To się może zemścić, {piece} wchodzi prosto pod bicie .",
-            "Niepotrzebna komplikacja, {piece} gubi wątek gry .",
-            "Strategiczna pomyłka, struktura pionowa się sypie .",
-            "To wygląda na podstawkę, {piece} jest mocno zagrożony .",
-            "Zła ocena pozycji, rywal przejmuje inicjatywę .",
-            "Zbyt optymistycznie, {piece} zostaje odcięty od reszty .",
-            "Brak planu, {piece} wykonuje ruch bez sensu .",
-            "To prośba o kłopoty, pozycja staje się dziurawa .",
-            "Krytyczna niedokładność, {piece} marnuje potencjał ."
+            "Poważny błąd, utrata kontroli .",
+            "To się zemści, wejście pod bicie .",
+            "Niepotrzebna komplikacja, zgubienie wątku .",
+            "Strategiczna pomyłka, to się sypie .",
+            "To wygląda na podstawkę, figura zagrożona .",
+            "Zła ocena pozycji, oddanie inicjatywy .",
+            "Zbyt optymistycznie, odcięcie od reszty sił .",
+            "Brak planu, ruch bez sensu .",
+            "To prośba o kłopoty, dziurawa pozycja .",
+            "Krytyczna niedokładność, zmarnowany potencjał .",
+            "Tym ruchem wypuszcza się przewagę .",
+            "Zupełnie niepotrzebne ryzyko .",
+            "To ułatwia zadanie przeciwnikowi .",
+            "Figura ląduje na słabym polu, szkoda .",
+            "Plan gry uległ załamaniu ."
         ],
         'QUALITY_NORMAL': [
-            "Walka w środku pola, {piece} szuka dla siebie miejsca .",
-            "Manewrowanie, próba znalezienia słabości u rywala .",
-            "Sytuacja jest napięta, następuje wymiana ciosów .",
-            "Gra na cierpliwość, {piece} poprawia swoje ustawienie .",
-            "Typowa przepychanka pozycyjna w grze środkowej .",
-            "Solidna obrona, {piece} trzyma pozycję w ryzach .",
-            "Czekamy na błąd przeciwnika, gra jest wyrównana .",
-            "Przegrupowanie sił, {piece} zmienia flankę .",
-            "Szukanie planu, {piece} bada możliwości ataku .",
-            "Spokojna kontynuacja, {piece} pilnuje ważnych linii .",
-            "Gra na dwa wyniki, {piece} pozostaje aktywny .",
-            "Stabilizacja, {piece} blokuje postępy rywala .",
-            "Pozycyjne szachy, {piece} poprawia harmonię figur ."
+            "Walka w środku pola, szukanie miejsca .",
+            "Manewrowanie, próba znalezienia słabości .",
+            "Sytuacja jest napięta, wymiana ciosów .",
+            "Gra na cierpliwość, poprawa ustawienia .",
+            "Typowa przepychanka w grze środkowej .",
+            "Solidna obrona, trzymanie pozycji .",
+            "Oczekiwanie na błąd przeciwnika .",
+            "Przegrupowanie sił, zmiana flanki .",
+            "Szukanie planu, badanie możliwości .",
+            "Spokojna kontynuacja, pilnowanie linii .",
+            "Gra na dwa wyniki, zachowanie aktywności .",
+            "Stabilizacja, blokowanie rywala .",
+            "Pozycyjne szachy, poprawa harmonii .",
+            "Cisza przed burzą, {piece} zmienia pozycję .",
+            "Szachy to gra błędów, na razie ich nie widać .",
+            "Konsolidacja, uszczelnienie obrony .",
+            "Próba przejęcia inicjatywy, ale ostrożna .",
+            "Wciąż wszystko jest możliwe .",
+            "Gra toczy się na skrzydle ."
         ]
     },
     'PHASE_ENDGAME': {
         'QUALITY_GREAT': [
-            "Chirurgiczna precyzja w końcówce, to jest wygrana .",
-            "Technika na medal, {piece} idzie pewnie po zwycięstwo .",
-            "Kluczowy ruch, {piece} przybliża do upragnionego punktu .",
-            "Idealne wyliczenie, piony są już nie do zatrzymania .",
-            "To decyduje o wyniku partii, {piece} stawia kropkę nad i .",
-            "Mistrzowskie rozegranie, {piece} odcina króla od gry .",
-            "Bez litości, {piece} wykorzystuje przewagę materialną ."
+            "Chirurgiczna precyzja w końcówce .",
+            "Technika na medal, pewny marsz po zwycięstwo .",
+            "Kluczowy ruch, przybliżenie do wygranej .",
+            "Idealne wyliczenie, piony nie do zatrzymania .",
+            "To decyduje o wyniku partii .",
+            "Mistrzowskie rozegranie, odcięcie króla .",
+            "Bez litości, wykorzystanie przewagi .",
+            "Piękna realizacja planu .",
+            "To jest autostrada do promocji .",
+            "Kwestia techniki, punkt jest blisko ."
         ],
         'QUALITY_BAD': [
-            "Wypuszczenie wygranej w prosty sposób, co za szkoda .",
-            "Fatalna pomyłka w liczeniu tempa, braknie jednego ruchu .",
-            "Ten ruch może kosztować całą partię .",
-            "Niedokładność, która daje niespodziewaną szansę rywalowi .",
-            "Zła ocena, {piece} powinien grać aktywniej .",
-            "To prowadzi do remisu, {piece} zmarnował przewagę ."
+            "Wypuszczenie wygranej w prosty sposób .",
+            "Fatalna pomyłka w liczeniu .",
+            "Ten ruch może kosztować partię .",
+            "Niedokładność dająca szansę rywalowi .",
+            "Zła ocena, należało grać aktywniej .",
+            "To prowadzi do remisu, zmarnowana przewaga .",
+            "W końcówkach takie błędy bolą podwójnie .",
+            "Brak precyzji w decydującym momencie ."
         ],
         'QUALITY_NORMAL': [
-            "Realizacja planu, powolne spychanie rywala .",
-            "Walka o każdy centymetr szachownicy trwa .",
-            "Techniczne dobijanie przeciwnika w końcówce .",
+            "Realizacja planu, spychanie rywala .",
+            "Walka o każdy centymetr .",
+            "Techniczne dobijanie przeciwnika .",
             "Typowa gra na czas i nerwy .",
-            "{piece} się aktywizuje, zaczynamy wyścig pionów .",
-            "Szukanie drogi do promocji, {piece} toruje drogę ."
+            "Aktywizacja figury, wyścig pionów .",
+            "Szukanie drogi do promocji .",
+            "Powolne duszenie przeciwnika .",
+            "Manewry królem, szukanie opozycji ."
         ]
     }
 }
 
 general_templates = {
     'QUALITY_BLUNDER': [
-        "O Rany ! Co tu się stało ?! {piece} podstawiony .",
-        "Katastrofa ! Taki błąd na tym poziomie gry .",
-        "Nie wierzę ! {piece} oddany zupełnie za darmo .",
-        "To jest kryminał, {piece} po prostu ginie .",
-        "Szokujący błąd, ocena pozycji leci na łeb na szyję .",
-        "Co za pomyłka ! {piece} idzie pod nóż .",
-        "Darmowy prezent dla rywala, {piece} znika z planszy .",
-        "Niewytłumaczalne zaćmienie, to przegrywa partię ."
+        "Jezus Maria ! Co tu się stało ?! Podstawka .",
+        "Katastrofa ! Taki błąd na tym poziomie .",
+        "Nie wierzę ! Materiał oddany za darmo .",
+        "To jest kryminał, figura ginie .",
+        "Szokujący błąd, ocena leci w dół .",
+        "Co za pomyłka ! Figura idzie pod nóż .",
+        "Darmowy prezent, {piece} znika .",
+        "Niewytłumaczalne zaćmienie .",
+        "To jest po prostu niemożliwe, co za błąd .",
+        "Kompletne załamanie pozycji po tym ruchu .",
+        "Auć, to musiało boleć .",
+        "Ten ruch przegrywa partię ."
     ],
     'MATE_IN_1': [
-        "Mat w jednym ! To jest koniec tej partii .", 
-        "Egzekucja, nie ma już ratunku .",
+        "Mat w jednym ! To koniec .", 
+        "Egzekucja, nie ma ratunku .",
         "Definitywny koniec, mat na planszy .",
-        "Kurtyna w dół, mat w jednym posunięciu .",
-        "Koniec emocji, widoczny mat ."
+        "Kurtyna w dół, mat w jednym .",
+        "Koniec zabawy, szach i mat .",
+        "Ostatni cios, dziękujemy za grę ."
     ],
     'MATE_IN_2': [
-        "Mat w dwóch posunięciach, to tylko formalność .",
-        "Piękna kombinacja matowa, dwa ruchy do końca .",
-        "Wyrok wydany, mat jest nieuchronny ."
+        "Mat w dwóch, to tylko formalność .",
+        "Piękna kombinacja, dwa ruchy do końca .",
+        "Wyrok wydany, mat nieuchronny .",
+        "Forsowna sekwencja, nie ma ucieczki ."
     ],
     'MATE_IN_3': [
-        "Polowanie zakończone, mat w trzech ruchach .",
-        "Obrona pękła, widzę forsownego mata w trzech ."
+        "Polowanie zakończone, mat w trzech .",
+        "Obrona pękła, widzę mata w trzech .",
+        "Piękna sekwencja prowadząca do mata ."
     ],
     'CAPTURE': [
-        "Bicie ! {piece} eliminuje zagrożenie .", 
-        "Wymiana, materiał znika z planszy .", 
-        "Konkretna decyzja, {piece} bierze figurę .",
+        "Bicie ! Eliminacja zagrożenia .", 
+        "Wymiana, materiał znika .", 
+        "Konkretna decyzja, pobranie figury .",
         "Agresywne bicie, sytuacja się wyjaśnia .",
-        "Zbijamy, {piece} inkasuje materiał .",
-        "Wymiana ciosów, {piece} nie pozostaje dłużny .",
-        "Redukcja materiału, {piece} bije ."
+        "Zbijamy, inkasowanie materiału .",
+        "Wymiana ciosów, odpowiedź biciem .",
+        "Redukcja materiału .",
+        "Pobranie, {piece} robi porządek .",
+        "Decyzja o uproszczeniu pozycji .",
+        "Bierzemy co nasze ."
     ]
 }
 
+# --- GENEROWANIE ---
 data_lines = []
 phases = ['PHASE_OPENING', 'PHASE_MIDGAME', 'PHASE_ENDGAME']
 
 if not os.path.exists('data'): os.makedirs('data')
 
-print(f"Generowanie ULTRA DIVERSE datasetu ({SAMPLES_PER_CATEGORY} próbek)...")
+print(f"Generowanie CLEAN DATASET V3 (Wersja 'Modern Streamer', {SAMPLES_PER_CATEGORY} próbek/kat)...")
 
 for phase in phases:
     for p_tag, p_names in pieces.items():
@@ -225,4 +276,4 @@ random.shuffle(clean_lines)
 with open('data/chess_data_v2.txt', 'w', encoding='utf-8') as f:
     f.write('\n'.join(clean_lines))
 
-print("Gotowe. Wygenerowano dane. Uruchom train_model.py!")
+print(f"Gotowe. Wygenerowano {len(clean_lines)} linii. Możesz trenować!")
