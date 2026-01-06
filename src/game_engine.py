@@ -94,21 +94,78 @@ class GameManager:
         text += f" {target[-2:]}"
         return text
 
-    def try_apply_move(self, vision_fen_part):
-        current_fen_part = self.board.board_fen().split(' ')[0]
-        if current_fen_part == vision_fen_part: return None
+    # --- KLUCZOWE ZMIANY DLA STABILNOŚCI ---
 
+    def try_apply_move(self, vision_fen_part):
+        """
+        Próbuje znaleźć ruch prowadzący do pozycji z kamery.
+        Jeśli nie znajdzie bezpośredniego, szuka w głąb (Fast Forward),
+        co pozwala "dogonić" grę bez resetowania.
+        """
+        current_fen = self.board.board_fen().split(' ')[0]
+        
+        # Jeśli nic się nie zmieniło
+        if current_fen == vision_fen_part: return None
+
+        # 1. SZUKANIE BEZPOŚREDNIE (1 ruch) - Najczęstszy przypadek
         for move in self.board.legal_moves:
             self.board.push(move)
             if self.board.board_fen().split(' ')[0] == vision_fen_part:
-                self.board.pop()
-                move_san = self.board.san(move)
-                move_polish = self.translate_to_polish(move_san)
-                self.board.push(move)
-                self.turn_counter += 1
-                return move_san, move_polish
+                # Znaleziono ruch!
+                return self._finalize_move(move) # _finalize_move obsłuży pop/push
             self.board.pop()
+
+        # 2. FAST FORWARD (Szukamy do 3 ruchów w głąb - Rekurencja)
+        # Jeśli kamera "zaspała" i ominęła ruch przeciwnika + nasz ruch
+        # print("Szukam zgubionych ruchów...", end="\r")
+        found_path = self._search_deep_move(vision_fen_part, depth=3) # Szukamy do 3 ruchów w przód
+        
+        if found_path:
+            # print(f"Znaleziono ścieżkę {len(found_path)} ruchów! Nadrabiam.")
+            # Wykonujemy "po cichu" wszystkie ruchy OPRÓCZ ostatniego
+            for move in found_path[:-1]:
+                self.board.push(move)
+            
+            # Zwracamy ostatni ruch jako ten "bieżący" do skomentowania
+            last_move = found_path[-1]
+            self.board.push(last_move)
+            return self._finalize_move(last_move)
+
         return None
+
+    def _search_deep_move(self, target_fen, depth):
+        """Rekurencyjne szukanie pozycji w głębi (DFS)."""
+        if depth == 0: return None
+        
+        for move in self.board.legal_moves:
+            self.board.push(move)
+            
+            # Czy to ta pozycja?
+            if self.board.board_fen().split(' ')[0] == target_fen:
+                self.board.pop()
+                return [move]
+            
+            # Jeśli nie, szukaj głębiej
+            path = self._search_deep_move(target_fen, depth - 1)
+            self.board.pop() # Cofnij ruch, żeby sprawdzić inny w pętli
+            
+            if path:
+                return [move] + path # Zwróć pełną ścieżkę
+        return None
+
+    def _finalize_move(self, move):
+        """
+        Pomocnicza funkcja: generuje opisy ruchu.
+        Zakłada, że ruch jest już na szczycie stosu (wykonany).
+        """
+        self.board.pop() # Cofamy na chwilę, by pobrać SAN (Notację Szachową)
+        move_san = self.board.san(move)
+        move_polish = self.translate_to_polish(move_san)
+        self.board.push(move) # Przywracamy ruch na stałe
+        self.turn_counter += 1
+        return move_san, move_polish
+
+    # ---------------------------------------
 
     def analyze(self):
         if len(self.board.move_stack) <= 1: self.prev_cp = 20.0
@@ -195,25 +252,18 @@ class GameManager:
 
     def sync_board(self, fen_part):
         """
-        Inteligentna synchronizacja:
-        Sprawdza wszystkie logiczne kombinacje:
-        1. Perspektywa (Białe vs Czarne)
-        2. Czyj ruch (Białe vs Czarne)
-        3. Roszady (Brak vs Pełne - uproszczenie)
+        Inteligentna synchronizacja (Brute Force):
+        Sprawdza perspektywę (W/B), czyj ruch (w/b) i roszady.
         """
         if 'K' not in fen_part or 'k' not in fen_part: return False
 
-        # Warianty układu figur
         fen_normal = fen_part
         fen_flipped = self._flip_fen(fen_part)
         candidates = [fen_normal, fen_flipped]
         
-        # Warianty stanu gry: Kto ma ruch (w/b) i prawa do roszady
         suffixes = [
-            "w - - 0 1",      # Ruch Białych, brak roszad
-            "b - - 0 1",      # Ruch Czarnych, brak roszad
-            "w KQkq - 0 1",   # Ruch Białych, pełne roszady
-            "b KQkq - 0 1"    # Ruch Czarnych, pełne roszady
+            "w - - 0 1", "b - - 0 1",
+            "w KQkq - 0 1", "b KQkq - 0 1"
         ]
 
         for base in candidates:
@@ -221,9 +271,6 @@ class GameManager:
                 candidate_fen = f"{base} {suf}"
                 try:
                     self.board.set_fen(candidate_fen)
-                    # KLUCZOWE: Sprawdzamy legalność.
-                    # Np. "Ruch Białych" jest nielegalny, jeśli Biały Król jest szachowany.
-                    # Wtedy prawidłowa opcja to "Ruch Czarnych" (bo właśnie zaszachowali).
                     if self.board.is_valid():
                         self.turn_counter = 0 
                         try:

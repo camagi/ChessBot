@@ -42,16 +42,14 @@ class BotWorker(QThread):
             self.update_overlay_signal.emit(f"⚠️ {err_msg}")
             return
 
-        last_raw_fen = ""
-        stable_frames = 0
-        desync_counter = 0
-        sync_cooldown = 0
-
-        # --- ZWIĘKSZONA STABILNOŚĆ ---
-        # Bot musi widzieć identyczną planszę przez 10 klatek, żeby zareagować.
-        # To eliminuje "miganie" wizji.
-        REQUIRED_STABLE = 10 
-        MAX_DESYNC = 5
+        # --- ZMIENNE STABILIZACJI ---
+        last_seen_fen = ""
+        stable_frames_count = 0
+        REQUIRED_STABLE_FRAMES = 5  # Musi widzieć to samo przez 5 klatek
+        
+        # Bufor na błędy (ile razy pozwolić na niezgodność zanim zrobimy Re-Sync)
+        resync_patience = 0
+        MAX_PATIENCE = 20 # ok. 2-3 sekundy błędu zanim zresetujemy
 
         try:
             while True:
@@ -59,104 +57,88 @@ class BotWorker(QThread):
                 rect = vision.find_board_rect(full_screen)
                 preview = full_screen.copy()
 
-                # --- BLOKADA PODCZAS ODDECHU ---
-                if sync_cooldown > 0:
-                    sync_cooldown -= 1
-                    if rect:
-                        x, y, w, h = rect
-                        cv2.rectangle(preview, (x, y), (x + w, y + h), (0, 255, 255), 2)
-                        cv2.putText(preview, f"CZEKAM... {sync_cooldown}", (x, y-10), 1, 1.5, (0, 255, 255), 2)
-                    
-                    cv2.imshow('AI Commentator Eye', cv2.resize(preview, (0, 0), fx=0.5, fy=0.5))
-                    if cv2.waitKey(1) & 0xFF == ord('q'): break
-                    time.sleep(0.05) # Oszczędzamy procesor
-                    continue 
-                # ------------------------------
-
                 if rect:
                     x, y, w, h = rect
                     cv2.rectangle(preview, (x, y), (x + w, y + h), (0, 255, 0), 2)
                     
-                    current_fen = vision.scan_board(full_screen, rect)
+                    # 1. Skanujemy planszę
+                    current_raw_fen = vision.scan_board(full_screen, rect)
 
-                    if current_fen is None:
+                    if current_raw_fen is None:
                         continue
 
-                    # Logika stabilności
-                    if current_fen == last_raw_fen:
-                        stable_frames += 1
+                    # 2. STABILIZACJA WIZJI
+                    if current_raw_fen == last_seen_fen:
+                        stable_frames_count += 1
                     else:
-                        stable_frames = 0
-                        last_raw_fen = current_fen
-                        desync_counter = 0
-
-                    # Dopiero gdy obraz jest stabilny
-                    if stable_frames >= REQUIRED_STABLE:
+                        last_seen_fen = current_raw_fen
+                        stable_frames_count = 0
+                    
+                    # Działamy tylko, gdy obraz jest stabilny
+                    if stable_frames_count >= REQUIRED_STABLE_FRAMES:
                         
-                        # 1. Próba wykonania ruchu
-                        result = engine.try_apply_move(current_fen)
+                        # Czy to jest w ogóle nowa pozycja względem silnika?
+                        engine_fen = engine.board.board_fen().split(' ')[0]
+                        
+                        if current_raw_fen != engine_fen:
+                            # 3. PRÓBA WYKONANIA RUCHU (Standardowa + Fast Forward)
+                            result = engine.try_apply_move(current_raw_fen)
 
-                        if result:
-                            move_san, move_polish = result
-                            desync_counter = 0
-                            
-                            self.update_overlay_signal.emit(f"Ruch: {move_san}\nAnalizuję...")
-
-                            data = engine.analyze()
-
-                            raw_w = data.get('w_score', 50.0)
-                            raw_b = data.get('b_score', 50.0)
-                            self.scores_signal.emit(f"{raw_w}%", f"{raw_b}%")
-
-                            color = Fore.WHITE
-                            if "BŁĄD" in data['quality']: color = Fore.RED
-                            elif "Świetny" in data['quality'] or "ZWYCIĘSTWO" in data['quality']: color = Fore.GREEN
-
-                            print(f"\n{Back.BLUE}{Fore.WHITE} RUCH: {move_polish} ({move_san}) {Style.RESET_ALL}")
-                            print(f"{color}JAKOŚĆ: {data['quality']} ({data['who']}){Style.RESET_ALL}")
-
-                            overlay_text = f"{move_polish} ({move_san})\nOcena: {data['quality']}"
-                            if data['mate_in']:
-                                overlay_text = f"MAT W {abs(data['mate_in'])}!\n{overlay_text}"
-                            if data['best_move'] and "BŁĄD" in data['quality']:
-                                overlay_text += f"\nLepiej: {data['best_move']}"
-
-                            self.update_overlay_signal.emit(overlay_text)
-
-                            self.speaking_signal.emit(True)
-                            commentator.comment_on_move(move_polish, move_san, data)
-                            time.sleep(0.1)
-                            while is_voice_busy():
-                                time.sleep(0.05)
-                            self.speaking_signal.emit(False)
-
-                            if data['is_game_over']:
-                                print(Back.RED + Fore.WHITE + f"KONIEC: {data['winner'].upper()}" + Style.RESET_ALL)
-                            print("-" * 30)
-
-                        # 2. Wykrywanie desynchronizacji
-                        elif current_fen != engine.board.board_fen().split(' ')[0]:
-                            desync_counter += 1
-                            
-                            if desync_counter > MAX_DESYNC:
-                                print(Fore.YELLOW + f"⚠️ RE-SYNC: Wykryto nową pozycję.")
-                                # DIAGNOSTYKA: Pokaż co widzi bot
-                                print(f"WIDZĘ FEN: {current_fen}")
+                            if result:
+                                # SUKCES - ruch znaleziony
+                                move_san, move_polish = result
+                                resync_patience = 0 # Reset licznika błędów
                                 
-                                if engine.sync_board(current_fen):
-                                    print(Fore.GREEN + ">>> Zsynchronizowano pomyślnie.")
-                                    self.update_overlay_signal.emit("Zsynchronizowano planszę.")
-                                    desync_counter = 0
-                                    sync_cooldown = 40 # Krótka pauza po sukcesie
-                                else:
-                                    print(Fore.RED + ">>> Błąd: Pozycja niemożliwa (sprawdź czy coś nie zasłania).")
-                                    # DŁUGA PAUZA po błędzie, żeby nie spamować
-                                    sync_cooldown = 100 
-                                    desync_counter = 0
+                                self.update_overlay_signal.emit(f"Ruch: {move_san}\nAnalizuję...")
+                                data = engine.analyze()
+
+                                raw_w = data.get('w_score', 50.0)
+                                raw_b = data.get('b_score', 50.0)
+                                self.scores_signal.emit(f"{raw_w}%", f"{raw_b}%")
+
+                                color = Fore.WHITE
+                                if "BŁĄD" in data['quality']: color = Fore.RED
+                                elif "Świetny" in data['quality']: color = Fore.GREEN
+
+                                print(f"\n{Back.BLUE}{Fore.WHITE} RUCH: {move_polish} ({move_san}) {Style.RESET_ALL}")
+                                print(f"{color}JAKOŚĆ: {data['quality']} ({data['who']}){Style.RESET_ALL}")
+
+                                overlay_text = f"{move_polish} ({move_san})\nOcena: {data['quality']}"
+                                self.update_overlay_signal.emit(overlay_text)
+
+                                self.speaking_signal.emit(True)
+                                commentator.comment_on_move(move_polish, move_san, data)
+                                time.sleep(0.1)
+                                while is_voice_busy():
+                                    time.sleep(0.05)
+                                self.speaking_signal.emit(False)
+
+                                if data['is_game_over']:
+                                    print(Back.RED + Fore.WHITE + f"KONIEC: {data['winner'].upper()}" + Style.RESET_ALL)
+                                print("-" * 30)
+                            
+                            else:
+                                # BRAK RUCHU - Czy to błąd wizji czy desynchronizacja?
+                                # Zamiast od razu resetować, zwiększamy licznik cierpliwości
+                                resync_patience += 1
+                                if resync_patience > MAX_PATIENCE:
+                                    print(Fore.YELLOW + f"⚠️ RE-SYNC: Zbyt długa niezgodność. Resetuję.")
+                                    print(f"WIDZĘ FEN: {current_raw_fen}")
+                                    
+                                    if engine.sync_board(current_raw_fen):
+                                        print(Fore.GREEN + ">>> Zsynchronizowano pomyślnie.")
+                                        self.update_overlay_signal.emit("Zsynchronizowano planszę.")
+                                        resync_patience = 0
+                                    else:
+                                        print(Fore.RED + ">>> Błąd: Pozycja niemożliwa.")
+                                        resync_patience = 0 # Reset, spróbujemy znowu za chwilę
+                        else:
+                            # Widzimy to samo co silnik - jest ok, zerujemy błędy
+                            resync_patience = 0
 
                 else:
                     cv2.putText(preview, "Szukam szachownicy...", (50, 50), 1, 2, (0, 0, 255), 2)
-                    print("\rSzukam szachownicy... (Odsłoń planszę)", end="")
+                    # print("\rSzukam szachownicy...", end="")
 
                 cv2.imshow('AI Commentator Eye', cv2.resize(preview, (0, 0), fx=0.5, fy=0.5))
                 if cv2.waitKey(1) & 0xFF == ord('q'):
